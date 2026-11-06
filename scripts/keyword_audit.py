@@ -69,6 +69,28 @@ ABBREV_PAIRS = [
     ("sql", "structured query language"),
 ]
 
+TECH_SYNONYMS = {
+    "postgres": "postgresql",
+    "postgresql": "postgres",
+    "k8s": "kubernetes",
+    "kubernetes": "k8s",
+    "js": "javascript",
+    "javascript": "js",
+    "ts": "typescript",
+    "typescript": "ts",
+    "golang": "go",
+    "aws": "amazon web services",
+    "amazon web services": "aws",
+    "gcp": "google cloud platform",
+    "google cloud platform": "gcp",
+    "react": "react.js",
+    "react.js": "react",
+    "vue": "vue.js",
+    "vue.js": "vue",
+    "node": "node.js",
+    "node.js": "node",
+}
+
 TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[.+_#/-][A-Za-z0-9]+)*\+*")
 
 
@@ -95,6 +117,7 @@ def resume_blob(content):
         parts.extend(edu.get("achievements", []))
     for proj in content.get("projects", []):
         parts.append(proj.get("name", ""))
+        parts.extend(proj.get("tech", []) or [])
         parts.extend(proj.get("bullets", []) or [])
         if proj.get("description"):
             parts.append(proj["description"])
@@ -232,10 +255,38 @@ def main():
         elif n > 4:
             checks.append(f"Experience '{label}' has {n} bullets (trim to 2-4 strongest).")
     for proj in content.get("projects", []):
-        if not (proj.get("bullets") or []) and proj.get("description"):
-            checks.append(f"Project '{proj.get('name', '?')}' uses legacy description — author explicit bullets.")
-        elif not (proj.get("bullets") or []):
-            checks.append(f"Project '{proj.get('name', '?')}' has no bullets or description.")
+        pname = proj.get("name", "?")
+        pbullets = proj.get("bullets") or []
+        if not pbullets and proj.get("description"):
+            checks.append(f"Project '{pname}' uses legacy description - author explicit bullets.")
+        elif not pbullets:
+            checks.append(f"Project '{pname}' has no bullets or description.")
+        ptech = proj.get("tech") or []
+        if ptech:
+            matched_tech = []
+            for t in ptech:
+                t_low = t.lower()
+                syn = TECH_SYNONYMS.get(t_low)
+                if (
+                    count_occurrences(jd_lower, t_low) > 0
+                    or (syn and count_occurrences(jd_lower, syn) > 0)
+                    or t_low in freq
+                    or (syn and syn in freq)
+                ):
+                    matched_tech.append(t)
+                    continue
+                tokens = [tok.lower() for tok in tokenize(t)]
+                if any(
+                    tok in freq
+                    or count_occurrences(jd_lower, tok) > 0
+                    or (TECH_SYNONYMS.get(tok) and count_occurrences(jd_lower, TECH_SYNONYMS[tok]) > 0)
+                    for tok in tokens
+                ):
+                    matched_tech.append(t)
+            if not matched_tech:
+                checks.append(
+                    f"Project '{pname}' tech stack ({', '.join(ptech)}) has no overlap with target job description."
+                )
     order = content.get("section_order")
     if order:
         known = {"contact", "headline_summary", "skills", "experience",

@@ -152,8 +152,8 @@ def add_bullet(document, text, indent=None, hang=None):
     against every ATS in the world."""
     _load_docx()
     if indent is None:
-        indent = Inches(0.18)
-        hang = Inches(0.18)
+        indent = Inches(0.12)
+        hang = Inches(0.12)
     p = document.add_paragraph()
     tight(p, before=0, after=2)
     pf = p.paragraph_format

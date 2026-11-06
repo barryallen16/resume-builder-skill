@@ -44,7 +44,15 @@ from tracker_push import friendly_stem  # noqa: E402
 
 DESCRIPTION = "Unified resume compilation, automated layout check, audit, and recording pipeline"
 
-DEFAULT_DATA_DIR = os.environ.get("RESUME_DATA_DIR", "resume_data")
+DEFAULT_DATA_DIR = os.environ.get("RESUME_DATA_DIR") or (
+    "resume_data"
+    if os.path.isfile(os.path.join("resume_data", "profile.json"))
+    else (
+        os.path.expanduser(os.path.join("~", "resume_data"))
+        if os.path.isfile(os.path.expanduser(os.path.join("~", "resume_data", "profile.json")))
+        else "resume_data"
+    )
+)
 DEFAULT_DEST_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "resume-applications")
 
 

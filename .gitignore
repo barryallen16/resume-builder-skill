@@ -9,6 +9,8 @@ __pycache__/
 .ruff_cache/
 # Personal / unpublishable artifacts (never commit: contact info, unpublished work)
 Jayadithya_R_Resume.*
+*Master_Resume.*
+master_resume_content.json
 jayadithya-genai_engineer.pdf
 scratch/Jayadithya_R_Resume_v2.*
 scratch/*.json

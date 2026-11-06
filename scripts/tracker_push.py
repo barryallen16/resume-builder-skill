@@ -14,8 +14,8 @@ Usage:
     python3 scripts/tracker_push.py [--data-dir DIR] [--url URL]
 
     --url  Grey Matter base URL. Default: $GREYMATTER_URL or
-           http://127.0.0.1:8080 (local API). On the VPS use:
-           --url https://greymatter.isroot.in
+           https://greymatter.isroot.in (live tracker). For a local API:
+           --url http://127.0.0.1:8080
 
 Status mapping (skill -> web tracker):
     drafted      -> saved
@@ -158,8 +158,8 @@ def main():
                         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", default=os.environ.get("RESUME_DATA_DIR", "resume_data"),
                     help="resume_store.py data dir (default: ./resume_data)")
-    ap.add_argument("--url", default=os.environ.get("GREYMATTER_URL", "http://127.0.0.1:8080"),
-                    help="Grey Matter base URL (default: $GREYMATTER_URL or http://127.0.0.1:8080)")
+    ap.add_argument("--url", default=os.environ.get("GREYMATTER_URL", "https://greymatter.isroot.in"),
+                    help="Grey Matter base URL (default: $GREYMATTER_URL or https://greymatter.isroot.in)")
     axi.add_version(ap)
     args = ap.parse_args()
 
