@@ -107,6 +107,9 @@ Every bullet must show the business consequence attached to the engineering effo
 
 #### Bullet Sequence Formulas
 
+- **Tool Placement Rule**: Place tools at the end as supporting detail, never at the start as the headline.
+- **Project Origin Clause**: When noted in candidate profile notes, include why the work was prioritized without inventing backstory.
+
 1. **Primary Sequence (Google XYZ with Business Logic)**:
 Use whenever a verified metric exists.
 Follow: **[Active Technical Verb] -> [Task / Problem Solved] -> [Metric / Business Logic] -> [Outcome / Consequence]**.

@@ -61,6 +61,16 @@ before deciding this - see sequencing rule in SKILL.md):
 | Mid-level / default | Skills, Work Experience, Education, Projects, Awards |
 | Senior / Staff / Principal / 8+ years | Skills, Work Experience, Projects (architecture-heavy first), Education, Awards |
 
+### Bullet Calibration by Seniority
+
+Calibrate bullet framing and impact scope to target seniority:
+
+| Seniority Signal | Primary Focus | Key Outcome Type |
+|---|---|---|
+| New Grad / Intern / <3 years | Team relief & operational unblocking | Replaced manual tasks, helped on-call, tooling adopted |
+| Mid-level (2-5 years) | Measurable project impact & origin | Quantified time/cost metrics, why work was prioritized |
+| Senior / Staff / 8+ years | Influence on wider organization | Cross-team adoption, projects charted from scratch, mentorship |
+
 When the company is unfamiliar, one optional line of domain-language
 mapping (company KPIs → candidate vocabulary, e.g. ARR, ROAS) is enough -
 never invent experience to match it.
@@ -122,6 +132,9 @@ Engineering managers look for a clear consequence attached to each accomplishmen
 A consequence demonstrates that the candidate understands how technical decisions affect the broader business and user experience.
 
 ### The Two Bullet Sequences
+
+- **Tool Placement Rule**: Position tools at the end of the bullet as supporting detail, never as opening headlines.
+- **Project Origin Clause**: When noted in candidate profile notes, include why the work was prioritized without inventing backstory.
 
 #### 1. Primary Sequence: Google XYZ with Business Logic (When Metric Exists)
 Use Google's XYZ formula: *Accomplished [X], as measured by [Y], by doing [Z]*.
