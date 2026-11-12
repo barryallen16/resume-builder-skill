@@ -18,6 +18,8 @@ import re
 import subprocess
 import sys
 
+__test__ = False
+
 BANNED_VERBS = ["leveraged", "spearheaded", "orchestrated", "championed", "pioneered", "utilized"]
 
 PROVIDERS = {
