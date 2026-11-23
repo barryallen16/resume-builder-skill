@@ -44,12 +44,13 @@ from tracker_push import friendly_stem  # noqa: E402
 
 DESCRIPTION = "Unified resume compilation, automated layout check, audit, and recording pipeline"
 
+_HOME_RESUME_DATA = os.path.expanduser(os.path.join("~", "resume_data"))
 DEFAULT_DATA_DIR = os.environ.get("RESUME_DATA_DIR") or (
-    "resume_data"
-    if os.path.isfile(os.path.join("resume_data", "profile.json"))
+    _HOME_RESUME_DATA
+    if os.path.isfile(os.path.join(_HOME_RESUME_DATA, "profile.json"))
     else (
-        os.path.expanduser(os.path.join("~", "resume_data"))
-        if os.path.isfile(os.path.expanduser(os.path.join("~", "resume_data", "profile.json")))
+        "resume_data"
+        if os.path.isfile(os.path.join("resume_data", "profile.json"))
         else "resume_data"
     )
 )
