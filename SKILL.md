@@ -151,6 +151,8 @@ Avoid robotic buzzwords: *"delve"*, *"tapestry"*, *"multifaceted"*, *"game-chang
 ### 7. Projects, Education, Awards
 - **Projects**: Filter and select projects sharing the **exact tech stack** described or demanded by the target job description.
 Do not select generic or mismatched projects when matching technical work exists in the profile.
+- **Faceted Selection**: Projects in `profile.json` contain structured `facets` (e.g. `systems_performance`, `backend_distributed`, `ml_nlp`, `application_security`).
+Inspect the target JD and select bullets directly from the matching facet (e.g. use `systems_performance` for Rust/low-level roles, `backend_distributed` for FastAPI/Docker/concurrency roles, and `ml_nlp` for LLM/evaluation roles).
 Provide 2-4 achievement bullets per project using the problem-outcome sequence.
 Heading: `Name, Tech1, Tech2` with optional hyperlink.
 - **Education**: Degree, grad year, school, location.
