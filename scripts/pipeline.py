@@ -297,6 +297,7 @@ def cmd_run(args):
         "date_created": datetime.datetime.now().isoformat(timespec="seconds"),
         "company": args.company,
         "role": args.role,
+        "job_id": getattr(args, "job_id", None),
         "job_description_path": jd_dest,
         "resume_docx_path": recorded_docx,
         "resume_pdf_path": recorded_pdf,
@@ -366,10 +367,44 @@ def cmd_run(args):
         if advisory:
             out["audit_advisory"] = advisory
 
+    # 11. Sync back to jobpipe jobs.db if job_id is provided
+    job_id = getattr(args, "job_id", None)
+    jobpipe_synced = False
+    if job_id:
+        job_db = (
+            getattr(args, "job_db", None)
+            or os.environ.get("JOBPIPE_DB_PATH")
+            or os.path.abspath(os.path.join(_HERE, "..", "..", "completed", "job-scrape", "data", "jobs.db"))
+        )
+        if os.path.isfile(job_db):
+            try:
+                import sqlite3
+                conn = sqlite3.connect(job_db)
+                cur = conn.cursor()
+                src, eid = (job_id.split(":", 1) if ":" in job_id else (None, job_id))
+                if src:
+                    cur.execute("UPDATE jobs SET is_applied = 1 WHERE source = ? AND ext_id = ?", (src, eid))
+                else:
+                    cur.execute("UPDATE jobs SET is_applied = 1 WHERE ext_id = ?", (eid,))
+                if cur.rowcount > 0:
+                    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                    cur.execute(
+                        "INSERT OR REPLACE INTO feedback (source, ext_id, action, timestamp) VALUES (?, ?, ?, ?)",
+                        (src or "unknown", eid, "applied", now_iso),
+                    )
+                    conn.commit()
+                    jobpipe_synced = True
+                conn.close()
+            except Exception as e:
+                axi.emit(f"Warning: failed to auto-sync job {job_id} into jobpipe: {e}")
+        out["jobpipe_sync"] = f"marked {job_id} as applied" if jobpipe_synced else f"job {job_id} not found or db missing"
+
     hints = [
         f"Application recorded under {app_id} (ref: {resume_store.app_ref(new_row)}).",
         f"Submit friendly PDF: {out_pdf}",
     ]
+    if jobpipe_synced:
+        hints.append(f"Auto-synced: Job {job_id} marked as applied in jobpipe.")
     if not tracker_synced and getattr(args, "tracker", True):
         hints.append("Tracker was unreachable (offline); update later with `python3 scripts/tracker_push.py`.")
 
@@ -414,6 +449,8 @@ def main():
     run_p.add_argument("--strategy-file", help="Optional strategy notes file")
     run_p.add_argument("--gaps-file", help="Optional gaps summary file")
     run_p.add_argument("--changelog-file", help="Optional changelog file")
+    run_p.add_argument("--job-id", help="Optional jobpipe job ID (source:ext_id) to auto-mark as applied in jobs.db")
+    run_p.add_argument("--job-db", help="Optional path to jobpipe jobs.db")
 
     args = parser.parse_args()
 

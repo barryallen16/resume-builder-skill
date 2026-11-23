@@ -39,7 +39,7 @@ Draft `resume_content.json` following the writing rules below. Then run the auto
 
 ```bash
 python3 scripts/pipeline.py run --content resume_content.json --jd job_description.txt \
-  --company "Acme Corp" --role "Backend Engineer"
+  --company "Acme Corp" --role "Backend Engineer" [--job-id "<source:ext_id>"]
 ```
 
 What `pipeline.py run` executes automatically:
@@ -50,6 +50,7 @@ What `pipeline.py run` executes automatically:
 5. **Durable Recording**: Stores copy under `resume_data/applications/<id>/` and updates tracker index.
 6. **Desktop Archive**: Copies PDF to `~/Desktop/resume-applications/<DD>-<mmm>/<First_Last>_<Role>.pdf`.
 7. **Web Tracker Sync**: Updates phone tracker at `/tracker/` (gracefully skips if offline).
+8. **Jobpipe Sync**: Auto-marks `is_applied = 1` in `jobs.db` when `--job-id` is provided.
 
 In your final response to the user, provide a friendly completion summary and include 2-4 bullet points under **Gaps & Verification Notes** if any unverified numbers or missing JD requirements exist.
 
