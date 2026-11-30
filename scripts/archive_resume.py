@@ -73,13 +73,15 @@ def main():
     # Only put PDF at root of dest_dir
     os.makedirs(args.dest_dir, exist_ok=True)
     target = os.path.join(args.dest_dir, f"{stem}.pdf")
-    shutil.copyfile(args.pdf, target)
+    if os.path.abspath(args.pdf) != os.path.abspath(target):
+        shutil.copyfile(args.pdf, target)
 
     # Mirror copy in temp/<folder>/ following mm-dd rule
     temp_dir = os.path.join(args.dest_dir, "temp", folder)
     os.makedirs(temp_dir, exist_ok=True)
     temp_target = os.path.join(temp_dir, f"{stem}.pdf")
-    shutil.copyfile(args.pdf, temp_target)
+    if os.path.abspath(args.pdf) != os.path.abspath(temp_target):
+        shutil.copyfile(args.pdf, temp_target)
 
     print(f"Archived: {target}")
 

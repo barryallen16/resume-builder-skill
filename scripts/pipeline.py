@@ -408,31 +408,24 @@ def cmd_run(args):
 
         # Clean CWD of intermediate artifacts so harness directory is never scattered
         cwd = os.path.abspath(os.getcwd())
-        if cwd != os.path.abspath(temp_dir) and cwd != os.path.abspath(dest_dir):
-            for fpath in (args.content, args.jd, out_docx, out_pdf):
+        if cwd != os.path.abspath(temp_dir):
+            clean_targets = [args.content, args.jd, out_docx, out_pdf]
+            for ext in (".md", ".txt"):
+                clean_targets.append(os.path.splitext(out_docx)[0] + ext)
+            for comp_attr in ("cover_letter", "strategy_file", "gaps_file", "changelog_file"):
+                clean_targets.append(getattr(args, comp_attr, None))
+
+            for fpath in clean_targets:
                 if fpath and os.path.exists(fpath):
                     abs_f = os.path.abspath(fpath)
-                    if os.path.dirname(abs_f) == cwd and not abs_f.endswith("profile.json"):
+                    # Never delete the target PDF or candidate profile
+                    if (
+                        os.path.dirname(abs_f) == cwd
+                        and abs_f != os.path.abspath(archived_target)
+                        and not abs_f.endswith("profile.json")
+                    ):
                         try:
                             os.remove(abs_f)
-                        except OSError:
-                            pass
-            for ext in (".md", ".txt"):
-                sib = os.path.splitext(out_docx)[0] + ext
-                if os.path.exists(sib):
-                    abs_s = os.path.abspath(sib)
-                    if os.path.dirname(abs_s) == cwd:
-                        try:
-                            os.remove(abs_s)
-                        except OSError:
-                            pass
-            for comp_attr in ("cover_letter", "strategy_file", "gaps_file", "changelog_file"):
-                cp = getattr(args, comp_attr, None)
-                if cp and os.path.exists(cp):
-                    abs_c = os.path.abspath(cp)
-                    if os.path.dirname(abs_c) == cwd:
-                        try:
-                            os.remove(abs_c)
                         except OSError:
                             pass
 

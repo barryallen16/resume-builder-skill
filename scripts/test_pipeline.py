@@ -336,6 +336,69 @@ class TestPipeline(unittest.TestCase):
             if os.path.exists(cwd_jd):
                 os.remove(cwd_jd)
 
+    def test_run_cleans_when_cwd_is_dest_dir(self):
+        import argparse
+        import datetime
+        old_cwd = os.getcwd()
+        dest_dir = os.path.join(self.temp_dir, "workspace_dest")
+        os.makedirs(dest_dir, exist_ok=True)
+        os.chdir(dest_dir)
+
+        cwd_content = os.path.join(dest_dir, "resume_content.json")
+        cwd_jd = os.path.join(dest_dir, "job_description.txt")
+        cwd_strat = os.path.join(dest_dir, "strategy.txt")
+        shutil.copyfile(self.content_path, cwd_content)
+        shutil.copyfile(self.jd_path, cwd_jd)
+        with open(cwd_strat, "w", encoding="utf-8") as f:
+            f.write("Target strategy notes")
+
+        args = argparse.Namespace(
+            content=cwd_content,
+            jd=cwd_jd,
+            company="WorkspaceCo",
+            role="Cloud Architect",
+            target_pages=1,
+            out=None,
+            data_dir=self.data_dir,
+            dest_dir=dest_dir,
+            profile=self.profile_path,
+            status="drafted",
+            force=False,
+            archive=True,
+            tracker=False,
+            md=True,
+            txt=True,
+            cover_letter=None,
+            strategy_file=cwd_strat,
+            gaps_file=None,
+            changelog_file=None,
+        )
+
+        try:
+            pipeline.cmd_run(args)
+            # Only the final PDF exists in dest_dir root
+            root_files = [f for f in os.listdir(dest_dir) if os.path.isfile(os.path.join(dest_dir, f))]
+            self.assertEqual(root_files, ["Jane_Doe_Cloud_Architect.pdf"])
+
+            # resume_content.json, job_description.txt, strategy.txt were cleaned from root
+            self.assertFalse(os.path.exists(cwd_content))
+            self.assertFalse(os.path.exists(cwd_jd))
+            self.assertFalse(os.path.exists(cwd_strat))
+
+            # All preserved in temp/<folder>/
+            when = datetime.datetime.now()
+            folder = f"{when:%d-%b}".lower()
+            temp_folder = os.path.join(dest_dir, "temp", folder)
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.docx")))
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.pdf")))
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.md")))
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.txt")))
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "resume_content.json")))
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "job_description.txt")))
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "strategy.txt")))
+        finally:
+            os.chdir(old_cwd)
+
 
 if __name__ == "__main__":
     unittest.main()
