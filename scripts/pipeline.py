@@ -44,12 +44,13 @@ from tracker_push import friendly_stem  # noqa: E402
 
 DESCRIPTION = "Unified resume compilation, automated layout check, audit, and recording pipeline"
 
+_HOME_RESUME_DATA = os.path.expanduser(os.path.join("~", "resume_data"))
 DEFAULT_DATA_DIR = os.environ.get("RESUME_DATA_DIR") or (
-    "resume_data"
-    if os.path.isfile(os.path.join("resume_data", "profile.json"))
+    _HOME_RESUME_DATA
+    if os.path.isfile(os.path.join(_HOME_RESUME_DATA, "profile.json"))
     else (
-        os.path.expanduser(os.path.join("~", "resume_data"))
-        if os.path.isfile(os.path.expanduser(os.path.join("~", "resume_data", "profile.json")))
+        "resume_data"
+        if os.path.isfile(os.path.join("resume_data", "profile.json"))
         else "resume_data"
     )
 )
@@ -99,6 +100,22 @@ def check_hyphen_survival(content_path: str, pdf_path: str):
     except Exception:
         pass
     return []
+
+
+def run_signal_audit(content_path: str, profile_path: Optional[str] = None) -> Optional[str]:
+    """Run signal_audit to ensure no crown-jewel benchmarks were dropped."""
+    if not profile_path or not os.path.exists(profile_path):
+        return None
+    cmd = [
+        sys.executable,
+        os.path.join(_HERE, "signal_audit.py"),
+        "--content", content_path,
+        "--profile", profile_path,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        return res.stdout or res.stderr or "Missing crown-jewel benchmarks."
+    return None
 
 
 def run_keyword_audit(content_path: str, jd_path: str, profile_path: Optional[str] = None):
@@ -263,8 +280,20 @@ def cmd_run(args):
     # 6. ATS Hyphen Check
     broken_hyphens = check_hyphen_survival(args.content, out_pdf)
 
-    # 7. Keyword Audit
+    # 7. Crown Jewel Signal Retention Audit
     prof_path = getattr(args, "profile", None) or os.path.join(data_dir, "profile.json")
+    if prof_path and os.path.exists(prof_path):
+        signal_err = run_signal_audit(args.content, prof_path)
+        if signal_err:
+            axi.fail(
+                f"Signal retention audit failed:\n{signal_err}",
+                hint=(
+                    "Do NOT prune flagship comparative metrics (e.g. OpenAI o200k, IEEE, arXiv) to satisfy "
+                    "page budget. Tighten horizontal phrasing or drop secondary bullets instead."
+                ),
+            )
+
+    # 8. Keyword Audit
     audit_data = run_keyword_audit(args.content, args.jd, prof_path)
 
     # 8. Record Application in resume_store
@@ -297,6 +326,7 @@ def cmd_run(args):
         "date_created": datetime.datetime.now().isoformat(timespec="seconds"),
         "company": args.company,
         "role": args.role,
+        "job_id": getattr(args, "job_id", None),
         "job_description_path": jd_dest,
         "resume_docx_path": recorded_docx,
         "resume_pdf_path": recorded_pdf,
@@ -366,10 +396,44 @@ def cmd_run(args):
         if advisory:
             out["audit_advisory"] = advisory
 
+    # 11. Sync back to jobpipe jobs.db if job_id is provided
+    job_id = getattr(args, "job_id", None)
+    jobpipe_synced = False
+    if job_id:
+        job_db = (
+            getattr(args, "job_db", None)
+            or os.environ.get("JOBPIPE_DB_PATH")
+            or os.path.abspath(os.path.join(_HERE, "..", "..", "completed", "job-scrape", "data", "jobs.db"))
+        )
+        if os.path.isfile(job_db):
+            try:
+                import sqlite3
+                conn = sqlite3.connect(job_db)
+                cur = conn.cursor()
+                src, eid = (job_id.split(":", 1) if ":" in job_id else (None, job_id))
+                if src:
+                    cur.execute("UPDATE jobs SET is_applied = 1 WHERE source = ? AND ext_id = ?", (src, eid))
+                else:
+                    cur.execute("UPDATE jobs SET is_applied = 1 WHERE ext_id = ?", (eid,))
+                if cur.rowcount > 0:
+                    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                    cur.execute(
+                        "INSERT OR REPLACE INTO feedback (source, ext_id, action, timestamp) VALUES (?, ?, ?, ?)",
+                        (src or "unknown", eid, "applied", now_iso),
+                    )
+                    conn.commit()
+                    jobpipe_synced = True
+                conn.close()
+            except Exception as e:
+                axi.emit(f"Warning: failed to auto-sync job {job_id} into jobpipe: {e}")
+        out["jobpipe_sync"] = f"marked {job_id} as applied" if jobpipe_synced else f"job {job_id} not found or db missing"
+
     hints = [
         f"Application recorded under {app_id} (ref: {resume_store.app_ref(new_row)}).",
         f"Submit friendly PDF: {out_pdf}",
     ]
+    if jobpipe_synced:
+        hints.append(f"Auto-synced: Job {job_id} marked as applied in jobpipe.")
     if not tracker_synced and getattr(args, "tracker", True):
         hints.append("Tracker was unreachable (offline); update later with `python3 scripts/tracker_push.py`.")
 
@@ -414,6 +478,8 @@ def main():
     run_p.add_argument("--strategy-file", help="Optional strategy notes file")
     run_p.add_argument("--gaps-file", help="Optional gaps summary file")
     run_p.add_argument("--changelog-file", help="Optional changelog file")
+    run_p.add_argument("--job-id", help="Optional jobpipe job ID (source:ext_id) to auto-mark as applied in jobs.db")
+    run_p.add_argument("--job-db", help="Optional path to jobpipe jobs.db")
 
     args = parser.parse_args()
 

@@ -39,17 +39,19 @@ Draft `resume_content.json` following the writing rules below. Then run the auto
 
 ```bash
 python3 scripts/pipeline.py run --content resume_content.json --jd job_description.txt \
-  --company "Acme Corp" --role "Backend Engineer"
+  --company "Acme Corp" --role "Backend Engineer" [--job-id "<source:ext_id>"]
 ```
 
 What `pipeline.py run` executes automatically:
 1. Compiles ATS-compliant `.docx` and `.pdf` (via LibreOffice). Add `--md` or `--txt` if requested.
 2. **Deterministic Page-Budget Check**: Verifies PDF page count (target 1 page). If it overflows, exits code 1 with exact advice on trimming bullets - **no vision or image tokens needed**.
 3. **ATS Hyphen Check**: Ensures line-end hyphens survived PDF extraction intact.
-4. **Keyword Audit**: Reports missing must-have terms and flags any `excluded_skills` leaks.
-5. **Durable Recording**: Stores copy under `resume_data/applications/<id>/` and updates tracker index.
-6. **Desktop Archive**: Copies PDF to `~/Desktop/resume-applications/<DD>-<mmm>/<First_Last>_<Role>.pdf`.
-7. **Web Tracker Sync**: Updates phone tracker at `/tracker/` (gracefully skips if offline).
+4. **Crown Jewel Signal Retention Audit**: Scans `profile.json` for high-impact comparative benchmarks (e.g. OpenAI o200k, IEEE, arXiv, AUC) and fails closed if any flagship metric was omitted.
+5. **Keyword Audit**: Reports missing must-have terms and flags any `excluded_skills` leaks.
+6. **Durable Recording**: Stores copy under `resume_data/applications/<id>/` and updates tracker index.
+7. **Desktop Archive**: Copies PDF to `~/Desktop/resume-applications/<DD>-<mmm>/<First_Last>_<Role>.pdf`.
+8. **Web Tracker Sync**: Updates phone tracker at `/tracker/` (gracefully skips if offline).
+9. **Jobpipe Sync**: Auto-marks `is_applied = 1` in `jobs.db` when `--job-id` is provided.
 
 In your final response to the user, provide a friendly completion summary and include 2-4 bullet points under **Gaps & Verification Notes** if any unverified numbers or missing JD requirements exist.
 
@@ -57,9 +59,18 @@ In your final response to the user, provide a friendly completion summary and in
 
 ## Resume Writing Rules & Quality Standards
 
-### 1. Formatting Constraints (Enforced by Script & Page Budget)
-- **Page Budget**: Strict **1 page** for early-to-mid career (<8 years). **2 pages permitted only for Staff+, Principal, Architects, or 8+ years** (page 2 must fill at least 60%; never allow a 2-3 line spillover). If an overflow occurs, cut the single weakest bullet.
-- **ATS Safety**: Single-column body layout only. No tables, text boxes, columns, headers/footers, or graphics. Standard fonts only (Calibri, Arial, Garamond), 10pt minimum body text.
+### 1. Formatting Constraints & The Trimming Ladder
+- **Page Budget**: Strict **1 page** for early-to-mid career (<8 years).
+**2 pages permitted only for Staff+, Principal, Architects, or 8+ years** (page 2 must fill at least 60%; never allow a 2-3 line spillover).
+- **The Trimming Ladder (When Overflow Occurs)**:
+When content spills onto page 2, follow this ladder to bring it to 1 page without degrading quality:
+  1. **Level 1 (Cross-Section Deduplication)**: Strip duplicate details across sections (e.g. do not duplicate an IEEE publication in both Education and Awards).
+  2. **Level 2 (Horizontal Spacing)**: Tighten company/location/date headers that cause single words or dates to wrap onto a second line.
+  3. **Level 3 (Prune Secondary Bullets)**: Drop secondary bullets from lower-priority projects (e.g. reduce a project from 2 bullets to 1 bullet).
+  4. **Strictly Banned**: Never compress a bullet by dropping a crown-jewel comparative benchmark (e.g. "OpenAI o200k", "mBERT", "arXiv", "IEEE", "0.8372 AUC"). Signal density always takes precedence over generic filler.
+- **ATS Safety**: Single-column body layout only.
+No tables, text boxes, columns, headers/footers, or graphics.
+Standard fonts only (Calibri, Arial, Garamond), 10pt minimum body text.
 
 ### 2. Section Order by Seniority
 
@@ -150,6 +161,8 @@ Avoid robotic buzzwords: *"delve"*, *"tapestry"*, *"multifaceted"*, *"game-chang
 ### 7. Projects, Education, Awards
 - **Projects**: Filter and select projects sharing the **exact tech stack** described or demanded by the target job description.
 Do not select generic or mismatched projects when matching technical work exists in the profile.
+- **Faceted Selection**: Projects in `profile.json` contain structured `facets` (e.g. `systems_performance`, `backend_distributed`, `ml_nlp`, `application_security`).
+Inspect the target JD and select bullets directly from the matching facet (e.g. use `systems_performance` for Rust/low-level roles, `backend_distributed` for FastAPI/Docker/concurrency roles, and `ml_nlp` for LLM/evaluation roles).
 Provide 2-4 achievement bullets per project using the problem-outcome sequence.
 Heading: `Name, Tech1, Tech2` with optional hyperlink.
 - **Education**: Degree, grad year, school, location.

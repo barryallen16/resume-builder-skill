@@ -198,6 +198,51 @@ class TestPipeline(unittest.TestCase):
             pipeline.cmd_run(args)
         self.assertEqual(cm.exception.code, 1)
 
+    @patch("pipeline.get_pdf_page_count", return_value=1)
+    def test_run_auto_syncs_jobpipe(self, mock_page_count):
+        import argparse
+        import sqlite3
+        job_db = os.path.join(self.temp_dir, "jobs.db")
+        conn = sqlite3.connect(job_db)
+        conn.execute("CREATE TABLE jobs (source TEXT, ext_id TEXT, is_applied INTEGER DEFAULT 0)")
+        conn.execute("CREATE TABLE feedback (source TEXT, ext_id TEXT, action TEXT, timestamp TEXT)")
+        conn.execute("INSERT INTO jobs (source, ext_id, is_applied) VALUES ('test', '404', 0)")
+        conn.commit()
+        conn.close()
+
+        out_docx = os.path.join(self.temp_dir, "Synced_Resume.docx")
+        args = argparse.Namespace(
+            content=self.content_path,
+            jd=self.jd_path,
+            company="SyncCo",
+            role="Backend Dev",
+            target_pages=1,
+            out=out_docx,
+            data_dir=self.data_dir,
+            dest_dir=os.path.join(self.temp_dir, "archive"),
+            profile=self.profile_path,
+            status="drafted",
+            force=False,
+            archive=False,
+            tracker=False,
+            md=False,
+            txt=False,
+            cover_letter=None,
+            strategy_file=None,
+            gaps_file=None,
+            changelog_file=None,
+            job_id="test:404",
+            job_db=job_db,
+        )
+        pipeline.cmd_run(args)
+
+        conn = sqlite3.connect(job_db)
+        row = conn.execute("SELECT is_applied FROM jobs WHERE source='test' AND ext_id='404'").fetchone()
+        self.assertEqual(row[0], 1)
+        fb = conn.execute("SELECT action FROM feedback WHERE source='test' AND ext_id='404'").fetchone()
+        self.assertEqual(fb[0], "applied")
+        conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()
