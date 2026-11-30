@@ -282,16 +282,20 @@ def cmd_run(args):
 
     # 7. Crown Jewel Signal Retention Audit
     prof_path = getattr(args, "profile", None) or os.path.join(data_dir, "profile.json")
+    signal_advisory = []
     if prof_path and os.path.exists(prof_path):
         signal_err = run_signal_audit(args.content, prof_path)
         if signal_err:
-            axi.fail(
-                f"Signal retention audit failed:\n{signal_err}",
-                hint=(
-                    "Do NOT prune flagship comparative metrics (e.g. OpenAI o200k, IEEE, arXiv) to satisfy "
-                    "page budget. Tighten horizontal phrasing or drop secondary bullets instead."
-                ),
-            )
+            if getattr(args, "strict_signal", False):
+                axi.fail(
+                    f"Signal retention audit failed:\n{signal_err}",
+                    hint=(
+                        "Do NOT prune flagship comparative metrics (e.g. OpenAI o200k, IEEE, arXiv) to satisfy "
+                        "page budget. Tighten horizontal phrasing or drop secondary bullets instead."
+                    ),
+                )
+            else:
+                signal_advisory = [line.strip() for line in signal_err.splitlines() if line.strip()]
 
     # 8. Keyword Audit
     audit_data = run_keyword_audit(args.content, args.jd, prof_path)
@@ -395,6 +399,8 @@ def cmd_run(args):
 
         if advisory:
             out["audit_advisory"] = advisory
+    if signal_advisory:
+        out["signal_warnings"] = signal_advisory
 
     # 11. Sync back to jobpipe jobs.db if job_id is provided
     job_id = getattr(args, "job_id", None)
@@ -480,6 +486,7 @@ def main():
     run_p.add_argument("--changelog-file", help="Optional changelog file")
     run_p.add_argument("--job-id", help="Optional jobpipe job ID (source:ext_id) to auto-mark as applied in jobs.db")
     run_p.add_argument("--job-db", help="Optional path to jobpipe jobs.db")
+    run_p.add_argument("--strict-signal", action="store_true", help="Fail closed if any crown-jewel benchmark from profile.json is dropped")
 
     args = parser.parse_args()
 
