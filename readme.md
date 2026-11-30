@@ -101,8 +101,8 @@ and multimodal vision inspection:
    - Audits JD keyword coverage and flags excluded-skill leaks.
    - Verifies hyphen survival on the PDF text layer.
    - Records the application under `resume_data/applications/<id>/`.
-   - Copies the PDF directly to `~/Desktop/resume-applications/`.
-   - Preserves intermediate artifacts under `~/Desktop/resume-applications/temp/<DD>-<mmm>/`.
+   - Copies the PDF to `~/Desktop/resume-applications/<DD>-<mmm>/`.
+   - Preserves non-PDF artifacts under `~/Desktop/resume-applications/temp/<DD>-<mmm>/`.
    - Syncs with the Grey Matter web tracker (if reachable).
 
 See `SKILL.md` for the complete writing standards, banned verbs, engineering bullet formula, and JSON schemas.

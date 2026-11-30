@@ -274,16 +274,16 @@ class TestPipeline(unittest.TestCase):
 
         pipeline.cmd_run(args)
 
-        expected_pdf = os.path.join(dest_dir, "Jane_Doe_Platform_Engineer.pdf")
+        expected_pdf = os.path.join(dest_dir, folder, "Jane_Doe_Platform_Engineer.pdf")
         self.assertTrue(os.path.exists(expected_pdf))
 
         root_files = [f for f in os.listdir(dest_dir) if os.path.isfile(os.path.join(dest_dir, f))]
-        self.assertEqual(root_files, ["Jane_Doe_Platform_Engineer.pdf"])
+        self.assertEqual(root_files, [])
 
         temp_folder = os.path.join(dest_dir, "temp", folder)
         self.assertTrue(os.path.exists(temp_folder))
         self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.docx")))
-        self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.pdf")))
+        self.assertFalse(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.pdf")))
         self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.md")))
         self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.txt")))
         self.assertTrue(os.path.exists(os.path.join(temp_folder, "resume_content.json")))
@@ -376,21 +376,22 @@ class TestPipeline(unittest.TestCase):
 
         try:
             pipeline.cmd_run(args)
-            # Only the final PDF exists in dest_dir root
+            when = datetime.datetime.now()
+            folder = f"{when:%d-%b}".lower()
+            # Final PDF sits in dated folder (<dest_dir>/<folder>/), nothing directly in dest_dir root
             root_files = [f for f in os.listdir(dest_dir) if os.path.isfile(os.path.join(dest_dir, f))]
-            self.assertEqual(root_files, ["Jane_Doe_Cloud_Architect.pdf"])
+            self.assertEqual(root_files, [])
+            self.assertTrue(os.path.exists(os.path.join(dest_dir, folder, "Jane_Doe_Cloud_Architect.pdf")))
 
             # resume_content.json, job_description.txt, strategy.txt were cleaned from root
             self.assertFalse(os.path.exists(cwd_content))
             self.assertFalse(os.path.exists(cwd_jd))
             self.assertFalse(os.path.exists(cwd_strat))
 
-            # All preserved in temp/<folder>/
-            when = datetime.datetime.now()
-            folder = f"{when:%d-%b}".lower()
+            # Non-PDF artifacts preserved in temp/<folder>/
             temp_folder = os.path.join(dest_dir, "temp", folder)
             self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.docx")))
-            self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.pdf")))
+            self.assertFalse(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.pdf")))
             self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.md")))
             self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.txt")))
             self.assertTrue(os.path.exists(os.path.join(temp_folder, "resume_content.json")))
@@ -398,6 +399,25 @@ class TestPipeline(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(temp_folder, "strategy.txt")))
         finally:
             os.chdir(old_cwd)
+
+    def test_archive_resume_cli_places_pdf_in_dated_dir(self):
+        import subprocess
+        import sys
+        src_pdf = os.path.join(self.temp_dir, "sample.pdf")
+        with open(src_pdf, "wb") as f:
+            f.write(b"%PDF-1.4 sample")
+        dest_dir = os.path.join(self.temp_dir, "arch_dest")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "archive_resume.py")
+        res = subprocess.run(
+            [sys.executable, script, "--pdf", src_pdf, "--role", "AI Developer",
+             "--dest-dir", dest_dir, "--data-dir", self.data_dir, "--date", "2026-11-25"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(os.path.exists(os.path.join(dest_dir, "25-nov", "Jane_Doe_AI_Developer.pdf")))
+        self.assertFalse(os.path.exists(os.path.join(dest_dir, "Jane_Doe_AI_Developer.pdf")))
+        self.assertFalse(os.path.exists(os.path.join(dest_dir, "temp", "25-nov", "Jane_Doe_AI_Developer.pdf")))
 
 
 if __name__ == "__main__":

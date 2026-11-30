@@ -11,7 +11,7 @@ Replaces multi-turn manual tool-calling with a single automated pass:
   3. Audits keyword coverage and detects excluded skill leaks.
   4. Verifies PDF text-layer hyphenation survival (ats_hyphen_check).
   5. Records application to persistent index and stores artifacts (resume_store).
-  6. Archives PDF directly to candidate's Desktop archive (~/Desktop/resume-applications).
+  6. Archives PDF to candidate's dated Desktop folder (~/Desktop/resume-applications/<DD>-<mmm>/).
   7. Preserves .docx, .md, .txt, JSON, and companion files under ~/Desktop/resume-applications/temp/<DD>-<mmm>/.
   8. Syncs with Grey Matter web tracker (graceful if offline).
 
@@ -25,6 +25,7 @@ Usage:
 """
 
 import argparse
+import contextlib
 import datetime
 import json
 import os
@@ -49,11 +50,7 @@ _HOME_RESUME_DATA = os.path.expanduser(os.path.join("~", "resume_data"))
 DEFAULT_DATA_DIR = os.environ.get("RESUME_DATA_DIR") or (
     _HOME_RESUME_DATA
     if os.path.isfile(os.path.join(_HOME_RESUME_DATA, "profile.json"))
-    else (
-        "resume_data"
-        if os.path.isfile(os.path.join("resume_data", "profile.json"))
-        else "resume_data"
-    )
+    else "resume_data"
 )
 DEFAULT_DEST_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "resume-applications")
 
@@ -357,17 +354,17 @@ def cmd_run(args):
         candidate_name = content.get("contact", {}).get("name", "")
         archive_stem = friendly_stem(candidate_name, args.role) or "resume"
 
-        # Only place final PDF directly at dest_dir root (~/Desktop/resume-applications/.)
-        os.makedirs(dest_dir, exist_ok=True)
-        archived_target = os.path.join(dest_dir, f"{archive_stem}.pdf")
-        shutil.copyfile(out_pdf, archived_target)
+        # Put final PDF in dated folder (<dest-dir>/<DD>-<mmm>/<stem>.pdf)
+        dated_dir = os.path.join(dest_dir, folder)
+        os.makedirs(dated_dir, exist_ok=True)
+        archived_target = os.path.join(dated_dir, f"{archive_stem}.pdf")
+        if os.path.abspath(out_pdf) != os.path.abspath(archived_target):
+            shutil.copyfile(out_pdf, archived_target)
 
-        # Place copy of PDF and all ancillary artifacts in temp/<folder>/ following mm-dd rule
+        # Keep temp/<folder>/ for non-PDF artifacts only
         os.makedirs(temp_dir, exist_ok=True)
-
-        temp_pdf = os.path.join(temp_dir, f"{archive_stem}.pdf")
-        if os.path.abspath(out_pdf) != os.path.abspath(temp_pdf):
-            shutil.copyfile(out_pdf, temp_pdf)
+        if os.path.dirname(os.path.abspath(out_pdf)) == os.path.abspath(temp_dir) and os.path.exists(out_pdf):
+            os.remove(out_pdf)
 
         temp_docx = os.path.join(temp_dir, f"{archive_stem}.docx")
         if os.path.exists(out_docx) and os.path.abspath(out_docx) != os.path.abspath(temp_docx):
@@ -424,10 +421,8 @@ def cmd_run(args):
                         and abs_f != os.path.abspath(archived_target)
                         and not abs_f.endswith("profile.json")
                     ):
-                        try:
+                        with contextlib.suppress(OSError):
                             os.remove(abs_f)
-                        except OSError:
-                            pass
 
     # 10. Sync with Grey Matter Tracker
     tracker_synced = False

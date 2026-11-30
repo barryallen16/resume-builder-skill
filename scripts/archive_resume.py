@@ -2,12 +2,11 @@
 """
 archive_resume.py
 
-Copy a generated resume PDF into the candidate's applications folder:
+Copy a generated resume PDF into the candidate's dated application folder:
 
-    <dest-dir>/<First_Last>_<Role_Slug>.pdf
-    <dest-dir>/temp/<DD>-<mmm>/<First_Last>_<Role_Slug>.pdf
+    <dest-dir>/<DD>-<mmm>/<First_Last>_<Role_Slug>.pdf
 
-The folder under temp/ is the day of the month plus the 3-letter month ("19-oct"),
+The folder is the day of the month plus the 3-letter month ("19-oct"),
 and the file name reuses the same download stem the Grey Matter tracker already uses
 for that application, so the two never drift apart.
 
@@ -70,18 +69,12 @@ def main():
     if not stem:
         stem = "resume"
 
-    # Only put PDF at root of dest_dir
-    os.makedirs(args.dest_dir, exist_ok=True)
-    target = os.path.join(args.dest_dir, f"{stem}.pdf")
+    # Put PDF in dated folder (<dest-dir>/<DD>-<mmm>/<stem>.pdf)
+    target_dir = os.path.join(args.dest_dir, folder)
+    os.makedirs(target_dir, exist_ok=True)
+    target = os.path.join(target_dir, f"{stem}.pdf")
     if os.path.abspath(args.pdf) != os.path.abspath(target):
         shutil.copyfile(args.pdf, target)
-
-    # Mirror copy in temp/<folder>/ following mm-dd rule
-    temp_dir = os.path.join(args.dest_dir, "temp", folder)
-    os.makedirs(temp_dir, exist_ok=True)
-    temp_target = os.path.join(temp_dir, f"{stem}.pdf")
-    if os.path.abspath(args.pdf) != os.path.abspath(temp_target):
-        shutil.copyfile(args.pdf, temp_target)
 
     print(f"Archived: {target}")
 
