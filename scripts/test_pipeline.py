@@ -243,6 +243,99 @@ class TestPipeline(unittest.TestCase):
         self.assertEqual(fb[0], "applied")
         conn.close()
 
+    def test_run_archive_pdf_only_and_temp_artifacts(self):
+        import argparse
+        import datetime
+        dest_dir = os.path.join(self.temp_dir, "dest_apps")
+        when = datetime.datetime.now()
+        folder = f"{when:%d-%b}".lower()
+
+        args = argparse.Namespace(
+            content=self.content_path,
+            jd=self.jd_path,
+            company="TempTestCo",
+            role="Platform Engineer",
+            target_pages=1,
+            out=None,
+            data_dir=self.data_dir,
+            dest_dir=dest_dir,
+            profile=self.profile_path,
+            status="drafted",
+            force=False,
+            archive=True,
+            tracker=False,
+            md=True,
+            txt=True,
+            cover_letter=None,
+            strategy_file=None,
+            gaps_file=None,
+            changelog_file=None,
+        )
+
+        pipeline.cmd_run(args)
+
+        expected_pdf = os.path.join(dest_dir, "Jane_Doe_Platform_Engineer.pdf")
+        self.assertTrue(os.path.exists(expected_pdf))
+
+        root_files = [f for f in os.listdir(dest_dir) if os.path.isfile(os.path.join(dest_dir, f))]
+        self.assertEqual(root_files, ["Jane_Doe_Platform_Engineer.pdf"])
+
+        temp_folder = os.path.join(dest_dir, "temp", folder)
+        self.assertTrue(os.path.exists(temp_folder))
+        self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.docx")))
+        self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.pdf")))
+        self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.md")))
+        self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Platform_Engineer.txt")))
+        self.assertTrue(os.path.exists(os.path.join(temp_folder, "resume_content.json")))
+        self.assertTrue(os.path.exists(os.path.join(temp_folder, "job_description.txt")))
+
+    def test_run_cleans_cwd_artifacts(self):
+        import argparse
+        import datetime
+        cwd = os.getcwd()
+        cwd_content = os.path.join(cwd, "test_temp_content.json")
+        cwd_jd = os.path.join(cwd, "test_temp_jd.txt")
+        shutil.copyfile(self.content_path, cwd_content)
+        shutil.copyfile(self.jd_path, cwd_jd)
+
+        dest_dir = os.path.join(self.temp_dir, "cwd_clean_dest")
+        args = argparse.Namespace(
+            content=cwd_content,
+            jd=cwd_jd,
+            company="CwdCleanCo",
+            role="Systems Engineer",
+            target_pages=1,
+            out=None,
+            data_dir=self.data_dir,
+            dest_dir=dest_dir,
+            profile=self.profile_path,
+            status="drafted",
+            force=False,
+            archive=True,
+            tracker=False,
+            md=False,
+            txt=False,
+            cover_letter=None,
+            strategy_file=None,
+            gaps_file=None,
+            changelog_file=None,
+        )
+
+        try:
+            pipeline.cmd_run(args)
+            self.assertFalse(os.path.exists(cwd_content))
+            self.assertFalse(os.path.exists(cwd_jd))
+            when = datetime.datetime.now()
+            folder = f"{when:%d-%b}".lower()
+            temp_folder = os.path.join(dest_dir, "temp", folder)
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "resume_content.json")))
+            self.assertTrue(os.path.exists(os.path.join(temp_folder, "job_description.txt")))
+        finally:
+            if os.path.exists(cwd_content):
+                os.remove(cwd_content)
+            if os.path.exists(cwd_jd):
+                os.remove(cwd_jd)
+
 
 if __name__ == "__main__":
     unittest.main()

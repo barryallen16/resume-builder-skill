@@ -11,8 +11,9 @@ Replaces multi-turn manual tool-calling with a single automated pass:
   3. Audits keyword coverage and detects excluded skill leaks.
   4. Verifies PDF text-layer hyphenation survival (ats_hyphen_check).
   5. Records application to persistent index and stores artifacts (resume_store).
-  6. Archives PDF to candidate's dated Desktop archive (~/Desktop/resume-applications).
-  7. Syncs with Grey Matter web tracker (graceful if offline).
+  6. Archives PDF directly to candidate's Desktop archive (~/Desktop/resume-applications).
+  7. Preserves .docx, .md, .txt, JSON, and companion files under ~/Desktop/resume-applications/temp/<DD>-<mmm>/.
+  8. Syncs with Grey Matter web tracker (graceful if offline).
 
 Usage:
     # 1. Pre-draft check (duplicate check & candidate history summary)
@@ -235,12 +236,18 @@ def cmd_run(args):
             hint="Confirm with the candidate first, then re-run with --force",
         )
 
-    # 3. Determine output docx path
+    # 3. Determine output docx path & temp directory
+    when = datetime.datetime.now()
+    folder = f"{when:%d-%b}".lower()
+    temp_dir = os.path.join(dest_dir, "temp", folder)
+    os.makedirs(temp_dir, exist_ok=True)
+
     out_docx = args.out
     if not out_docx:
         candidate_name = content.get("contact", {}).get("name", "")
         friendly_stem_str = friendly_stem(candidate_name, args.role)
-        out_docx = f"{friendly_stem_str}.docx" if friendly_stem_str else "resume.docx"
+        stem_name = f"{friendly_stem_str}.docx" if friendly_stem_str else "resume.docx"
+        out_docx = os.path.join(temp_dir, stem_name)
 
     # 4. Build docx and PDF
     build_cmd = [
@@ -347,14 +354,87 @@ def cmd_run(args):
     # 9. Archive to candidate desktop archive
     archived_target = None
     if getattr(args, "archive", True):
-        when = datetime.datetime.now()
-        folder = f"{when:%d-%b}".lower()
         candidate_name = content.get("contact", {}).get("name", "")
         archive_stem = friendly_stem(candidate_name, args.role) or "resume"
-        target_dir = os.path.join(dest_dir, folder)
-        os.makedirs(target_dir, exist_ok=True)
-        archived_target = os.path.join(target_dir, f"{archive_stem}.pdf")
+
+        # Only place final PDF directly at dest_dir root (~/Desktop/resume-applications/.)
+        os.makedirs(dest_dir, exist_ok=True)
+        archived_target = os.path.join(dest_dir, f"{archive_stem}.pdf")
         shutil.copyfile(out_pdf, archived_target)
+
+        # Place copy of PDF and all ancillary artifacts in temp/<folder>/ following mm-dd rule
+        os.makedirs(temp_dir, exist_ok=True)
+
+        temp_pdf = os.path.join(temp_dir, f"{archive_stem}.pdf")
+        if os.path.abspath(out_pdf) != os.path.abspath(temp_pdf):
+            shutil.copyfile(out_pdf, temp_pdf)
+
+        temp_docx = os.path.join(temp_dir, f"{archive_stem}.docx")
+        if os.path.exists(out_docx) and os.path.abspath(out_docx) != os.path.abspath(temp_docx):
+            shutil.copyfile(out_docx, temp_docx)
+
+        # Sibling files (.md, .txt) into temp_dir
+        for ext in (".md", ".txt"):
+            sib = os.path.splitext(out_docx)[0] + ext
+            if os.path.exists(sib):
+                target_sib = os.path.join(temp_dir, f"{archive_stem}{ext}")
+                if os.path.abspath(sib) != os.path.abspath(target_sib):
+                    shutil.copyfile(sib, target_sib)
+
+        # Content JSON and JD text into temp_dir
+        if args.content and os.path.exists(args.content):
+            temp_content = os.path.join(temp_dir, "resume_content.json")
+            if os.path.abspath(args.content) != os.path.abspath(temp_content):
+                shutil.copyfile(args.content, temp_content)
+
+        if args.jd and os.path.exists(args.jd):
+            temp_jd = os.path.join(temp_dir, "job_description.txt")
+            if os.path.abspath(args.jd) != os.path.abspath(temp_jd):
+                shutil.copyfile(args.jd, temp_jd)
+
+        # Companion files into temp_dir
+        for comp_attr, comp_name in [
+            ("cover_letter", None),
+            ("strategy_file", "strategy.txt"),
+            ("gaps_file", "gaps.txt"),
+            ("changelog_file", "changelog.txt"),
+        ]:
+            comp_path = getattr(args, comp_attr, None)
+            if comp_path and os.path.exists(comp_path):
+                dest_name = comp_name or os.path.basename(comp_path)
+                target_comp = os.path.join(temp_dir, dest_name)
+                if os.path.abspath(comp_path) != os.path.abspath(target_comp):
+                    shutil.copyfile(comp_path, target_comp)
+
+        # Clean CWD of intermediate artifacts so harness directory is never scattered
+        cwd = os.path.abspath(os.getcwd())
+        if cwd != os.path.abspath(temp_dir) and cwd != os.path.abspath(dest_dir):
+            for fpath in (args.content, args.jd, out_docx, out_pdf):
+                if fpath and os.path.exists(fpath):
+                    abs_f = os.path.abspath(fpath)
+                    if os.path.dirname(abs_f) == cwd and not abs_f.endswith("profile.json"):
+                        try:
+                            os.remove(abs_f)
+                        except OSError:
+                            pass
+            for ext in (".md", ".txt"):
+                sib = os.path.splitext(out_docx)[0] + ext
+                if os.path.exists(sib):
+                    abs_s = os.path.abspath(sib)
+                    if os.path.dirname(abs_s) == cwd:
+                        try:
+                            os.remove(abs_s)
+                        except OSError:
+                            pass
+            for comp_attr in ("cover_letter", "strategy_file", "gaps_file", "changelog_file"):
+                cp = getattr(args, comp_attr, None)
+                if cp and os.path.exists(cp):
+                    abs_c = os.path.abspath(cp)
+                    if os.path.dirname(abs_c) == cwd:
+                        try:
+                            os.remove(abs_c)
+                        except OSError:
+                            pass
 
     # 10. Sync with Grey Matter Tracker
     tracker_synced = False
@@ -362,15 +442,16 @@ def cmd_run(args):
         tracker_synced, _ = sync_tracker(data_dir)
 
     # Build pipeline summary output
+    final_docx = os.path.join(temp_dir, f"{archive_stem}.docx") if getattr(args, "archive", True) and os.path.exists(os.path.join(temp_dir, f"{archive_stem}.docx")) else out_docx
     out = {
         "result": "success",
         "application_id": app_id,
         "ref": resume_store.app_ref(new_row),
         "pages": f"{actual_pages} of {target_pages} (budget met)",
         "files": {
-            "docx": out_docx,
-            "pdf": out_pdf,
-            "archived": archived_target or "skipped",
+            "docx": final_docx,
+            "pdf": archived_target or out_pdf,
+            "temp_dir": temp_dir,
         },
         "tracker_sync": "synced" if tracker_synced else "offline_or_skipped",
     }
@@ -436,7 +517,8 @@ def cmd_run(args):
 
     hints = [
         f"Application recorded under {app_id} (ref: {resume_store.app_ref(new_row)}).",
-        f"Submit friendly PDF: {out_pdf}",
+        f"Submit PDF: {archived_target or out_pdf}",
+        f"Intermediate artifacts stored under: {temp_dir}",
     ]
     if jobpipe_synced:
         hints.append(f"Auto-synced: Job {job_id} marked as applied in jobpipe.")

@@ -49,7 +49,10 @@ What `pipeline.py run` executes automatically:
 4. **Crown Jewel Signal Retention Audit**: Scans `profile.json` for high-impact comparative benchmarks (e.g. OpenAI o200k, IEEE, arXiv, AUC) and fails closed if any flagship metric was omitted.
 5. **Keyword Audit**: Reports missing must-have terms and flags any `excluded_skills` leaks.
 6. **Durable Recording**: Stores copy under `resume_data/applications/<id>/` and updates tracker index.
-7. **Desktop Archive**: Copies PDF to `~/Desktop/resume-applications/<DD>-<mmm>/<First_Last>_<Role>.pdf`.
+7. **Desktop Archive**: Copies PDF directly to `~/Desktop/resume-applications/<First_Last>_<Role>.pdf`.
+Only the PDF file is placed in `~/Desktop/resume-applications/`.
+All other artifacts (.docx, .md, .txt, JSON, JD) are placed under `~/Desktop/resume-applications/temp/<DD>-<mmm>/`.
+Working directory stays clean with zero scattered artifacts.
 8. **Web Tracker Sync**: Updates phone tracker at `/tracker/` (gracefully skips if offline).
 9. **Jobpipe Sync**: Auto-marks `is_applied = 1` in `jobs.db` when `--job-id` is provided.
 
@@ -260,4 +263,4 @@ Update incrementally with:
 - `scripts/keyword_audit.py` - Deterministic keyword coverage auditor.
 - `scripts/resume_store.py` - Low-level profile and application tracker store (`profile show`, `app list`, `app view`).
 - `scripts/tracker_push.py` - Syncs applications to the Grey Matter web tracker (`/tracker/`).
-- `scripts/archive_resume.py` - Archives finished resume PDF to `~/Desktop/resume-applications/<DD>-<mmm>/`.
+- `scripts/archive_resume.py` - Archives finished resume PDF directly to `~/Desktop/resume-applications/` and mirrors to `temp/<DD>-<mmm>/`.

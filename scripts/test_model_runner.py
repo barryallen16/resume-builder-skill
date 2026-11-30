@@ -98,7 +98,7 @@ def check_anti_slop(content_dict):
     return violations
 
 
-def test_live_api(provider, api_key):
+def run_live_api(provider, api_key):
     try:
         from openai import OpenAI
     except ImportError:
@@ -146,7 +146,7 @@ def main():
     # 2. Live API test if requested / key available
     api_key = args.api_key or os.environ.get(PROVIDERS[args.provider]["env_var"])
     if not args.mock and api_key:
-        test_live_api(args.provider, api_key)
+        run_live_api(args.provider, api_key)
     elif not args.mock and not api_key:
         print(f"Note: No API key provided for {args.provider.upper()}. Running local docx generation test.")
 
