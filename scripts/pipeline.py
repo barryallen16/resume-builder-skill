@@ -41,6 +41,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 import axi  # noqa: E402
+import keyword_audit  # noqa: E402
 import resume_store  # noqa: E402
 from tracker_push import friendly_stem  # noqa: E402
 
@@ -148,6 +149,77 @@ def sync_tracker(data_dir: str):
 
 # ------------------------------------------------------------------ Subcommands
 
+def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict:
+    def norm_tokens(text: str) -> set:
+        toks = {
+            t.lower()
+            for t in keyword_audit.tokenize(text)
+            if len(t) >= 2 and t.lower() not in keyword_audit.STOPWORDS and not t.isdigit()
+        }
+        expanded = set(toks)
+        for t in toks:
+            if t in keyword_audit.TECH_SYNONYMS:
+                expanded.add(keyword_audit.TECH_SYNONYMS[t])
+        return expanded
+
+    jd_tokens = norm_tokens(jd_text)
+
+    def score_project(proj: dict) -> tuple:
+        tech_toks = set()
+        for t in proj.get("tech") or []:
+            tl = t.lower()
+            tech_toks.add(tl)
+            if tl in keyword_audit.TECH_SYNONYMS:
+                tech_toks.add(keyword_audit.TECH_SYNONYMS[tl])
+            tech_toks |= norm_tokens(t)
+        tech_hits = len(tech_toks & jd_tokens)
+        body_text = " ".join(
+            [proj.get("name", ""), proj.get("description", "")]
+            + list((proj.get("facets") or {}).keys())
+            + [b for bl in (proj.get("facets") or {}).values() for b in (bl or [])]
+            + (proj.get("bullets") or [])
+        )
+        body_hits = len(norm_tokens(body_text) & jd_tokens)
+        return (tech_hits * 3 + body_hits, tech_hits)
+
+    digest = {
+        k: profile[k]
+        for k in ("contact", "headline", "summary", "skills", "excluded_skills", "experience", "education", "awards")
+        if profile.get(k)
+    }
+    projects = profile.get("projects") or []
+    if projects:
+        scored = sorted(
+            ((score_project(p), i, p) for i, p in enumerate(projects)),
+            key=lambda t: (-t[0][0], -t[0][1], t[1]),
+        )
+        matched, other = [], []
+        for rank_pos, (_, _, p) in enumerate(scored):
+            if rank_pos < top_n:
+                entry = dict(p)
+                if entry.get("facets"):
+                    entry.pop("description", None)
+                    entry.pop("bullets", None)
+                elif entry.get("bullets"):
+                    entry.pop("description", None)
+                matched.append(entry)
+            else:
+                item = {
+                    "name": p.get("name", ""),
+                    "tech": p.get("tech") or [],
+                    "facets": list((p.get("facets") or {}).keys()),
+                }
+                if p.get("crown_jewels"):
+                    item["crown_jewels"] = p["crown_jewels"]
+                if p.get("agent_notes"):
+                    item["agent_notes"] = p["agent_notes"]
+                other.append(item)
+        digest["matched_projects"] = matched
+        if other:
+            digest["other_projects"] = other
+    return digest
+
+
 def cmd_check(args):
     """Pre-drafting check: verify duplicate status and candidate profile."""
     data_dir = getattr(args, "data_dir", DEFAULT_DATA_DIR)
@@ -196,6 +268,11 @@ def cmd_check(args):
             {"ref": resume_store.app_ref(r), "company": r.get("company"), "role": r.get("role"), "status": r.get("status")}
             for r in near
         ]
+
+    jd_path = getattr(args, "jd", None)
+    if jd_path and os.path.isfile(jd_path):
+        with open(jd_path, "r", encoding="utf-8") as f:
+            out["profile_digest"] = _compact_profile_for_jd(profile, f.read())
 
     hints = [
         "Profile loaded and duplicate check passed. Proceed to draft resume_content.json.",
@@ -532,6 +609,7 @@ def main():
     check_p = sub.add_parser("check", parents=[base_parser], help="Verify duplicate status and candidate profile")
     check_p.add_argument("--company", required=True, help="Target company name")
     check_p.add_argument("--role", required=True, help="Target role title")
+    check_p.add_argument("--jd", help="Optional job description file to emit compact matching profile digest")
 
     # Run subcommand
     run_p = sub.add_parser("run", parents=[base_parser], help="Build, verify layout, audit, record, and archive")

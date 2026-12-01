@@ -1,265 +1,104 @@
 ---
 name: resume-builder
-description: Use this skill to CREATE a tailored, ATS-friendly software engineer resume (and optionally a cover letter) as a .docx/.pdf file - not to review, critique, or score an existing one. Trigger on requests like "write my resume for this job", "build me a FAANG-style resume", "tailor my resume to this job description", "make a resume for [Company]'s [Role] posting", "create an ATS-friendly resume", or any request whose deliverable is a new or updated resume file. Also handles keeping a persistent profile of the candidate's full work history so future resumes can be tailored quickly without re-collecting everything from scratch, and logging every resume actually generated (with company, role, job description, and date) so past applications can be tracked and duplicate applications flagged. Do not use this for resume review/feedback/ATS-scoring of an already-written resume - that is a different task.
+description: Create a tailored, ATS-friendly software engineer resume (and optional cover letter) as .docx/.pdf. Trigger on requests to write, build, or tailor a resume for a job posting, manage the candidate's persistent work-history profile, or log sent applications. Do not use for reviewing, critiquing, or scoring an existing resume.
 ---
 
-# Resume Builder (Fast 2-Step Agent Architecture)
+# Resume Builder
 
-Creates tailored, ATS-friendly resumes for software engineering (and adjacent) roles end to end:
-tailors background to a job description, compiles `.docx` and `.pdf`, verifies page limits deterministically with **zero vision tokens**, records the application, and archives the output.
+Creates tailored, ATS-friendly resumes end to end: tailors background to a job description, compiles `.docx` and `.pdf`, checks page limits with zero vision tokens, audits keywords and benchmarks, and archives the output.
 
 > [!IMPORTANT]
-> **Token Optimization Contract**: All critical drafting rules, banned verbs, engineering bullet formulas, and data schemas are **fully self-contained in this file**. You do **NOT** need to read external files in `references/` during routine drafting. Do **NOT** generate separate `strategy.txt`, `gaps.txt`, or `changelog.txt` files unless the user explicitly asks for them.
+> **Token Contract**: All drafting rules and schemas are in this file.
+> Do **not** read `references/` during routine runs.
+> Do **not** generate `strategy.txt`, `gaps.txt`, or `changelog.txt` unless asked.
 
 ---
 
-## Fast 2-Turn Workflow
+## 2-Turn Workflow
 
-```mermaid
-flowchart LR
-    A["1. Check & Load<br><code>pipeline.py check</code>"] --> B["2. Tailor Content<br>Draft <code>resume_content.json</code>"]
-    B --> C["3. Execute Pipeline<br><code>pipeline.py run</code>"]
-    C --> D["Done!<br>Verified 1-page PDF"]
-```
-
-### Turn 1: Pre-Draft Check & Load Candidate Profile
-Run the pre-draft check to confirm profile availability and verify no duplicate application exists:
-
+### Turn 1: Check Duplicates & Load Profile Digest
 ```bash
-python3 scripts/pipeline.py check --company "Acme Corp" --role "Backend Engineer"
+python3 scripts/pipeline.py check --company "Acme Corp" --role "Backend Engineer" --jd job_description.txt
 ```
-- If an exact duplicate exists (exit code 1): Stop and confirm with candidate before proceeding (or pass `--force` to `run`).
-- If profile is missing: Interview candidate, write `new_info.json`, and run `python3 scripts/resume_store.py profile update --json new_info.json`.
-- **Locked Profile Path Constraint**: The candidate master profile is locked strictly to `resume_data/profile.json` (or `~/resume_data/profile.json`).
-Never search, scrape, or load candidate profiles from previous application archives, git history, or scratch directories.
-All tailoring must originate exclusively from this single locked master record.
+- Exit code 1 (`duplicate_found`): Stop and confirm with the user (or pass `--force` to `run`).
+- Missing profile: Interview candidate, write `new_info.json`, and run `python3 scripts/resume_store.py profile update --json new_info.json`.
+- Passing `--jd` returns `profile_digest` (core history + top matching projects + index of remaining projects) so you do not need to read the full `profile.json`.
+- **Locked Profile Path**: Read candidate history only from `resume_data/profile.json` (or `~/resume_data/profile.json`), never from old application archives or scratch files.
 
-### Turn 2: Tailor & Execute Unified Pipeline
-Draft `resume_content.json` following the writing rules below. Then run the automated build, layout verification, audit, and recording pipeline in **one single command**:
-
+### Turn 2: Draft & Run Pipeline
+Draft `resume_content.json`, then run:
 ```bash
 python3 scripts/pipeline.py run --content resume_content.json --jd job_description.txt \
   --company "Acme Corp" --role "Backend Engineer" [--job-id "<source:ext_id>"]
 ```
+This automatically:
+1. Builds `.docx` and `.pdf` via LibreOffice (add `--md` or `--txt` if requested).
+2. Verifies page count deterministically (0 vision tokens; exits 1 on overflow).
+3. Checks PDF line-end hyphens, crown-jewel signal retention, and JD keyword/slop/excluded-skill audits.
+4. Records the application under `resume_data/applications/<id>/` and archives the PDF to `~/Desktop/resume-applications/<DD>-<mmm>/` (non-PDF artifacts go to `temp/<DD>-<mmm>/`).
+5. Syncs web tracker and marks `is_applied = 1` in `jobs.db` if `--job-id` is given.
 
-What `pipeline.py run` executes automatically:
-1. Compiles ATS-compliant `.docx` and `.pdf` (via LibreOffice). Add `--md` or `--txt` if requested.
-2. **Deterministic Page-Budget Check**: Verifies PDF page count (target 1 page). If it overflows, exits code 1 with exact advice on trimming bullets - **no vision or image tokens needed**.
-3. **ATS Hyphen Check**: Ensures line-end hyphens survived PDF extraction intact.
-4. **Crown Jewel Signal Retention Audit**: Scans `profile.json` for high-impact comparative benchmarks (e.g. OpenAI o200k, IEEE, arXiv, AUC) and fails closed if any flagship metric was omitted.
-5. **Keyword Audit**: Reports missing must-have terms and flags any `excluded_skills` leaks.
-6. **Durable Recording**: Stores copy under `resume_data/applications/<id>/` and updates tracker index.
-7. **Desktop Archive**: Copies PDF to `~/Desktop/resume-applications/<DD>-<mmm>/<First_Last>_<Role>.pdf`.
-All non-PDF artifacts (.docx, .md, .txt, JSON, JD) are placed under `~/Desktop/resume-applications/temp/<DD>-<mmm>/`.
-Working directory stays clean with zero scattered artifacts.
-8. **Web Tracker Sync**: Updates phone tracker at `/tracker/` (gracefully skips if offline).
-9. **Jobpipe Sync**: Auto-marks `is_applied = 1` in `jobs.db` when `--job-id` is provided.
-
-In your final response to the user, provide a friendly completion summary and include 2-4 bullet points under **Gaps & Verification Notes** if any unverified numbers or missing JD requirements exist.
+End your reply with a concise summary and 2-4 bullets under **Gaps & Verification Notes** for any unverified numbers or missing JD requirements.
 
 ---
 
-## Resume Writing Rules & Quality Standards
+## Writing Rules
 
-### 1. Formatting Constraints & The Trimming Ladder
-- **Page Budget**: Strict **1 page** for early-to-mid career (<8 years).
-**2 pages permitted only for Staff+, Principal, Architects, or 8+ years** (page 2 must fill at least 60%; never allow a 2-3 line spillover).
-- **The Trimming Ladder (When Overflow Occurs)**:
-When content spills onto page 2, follow this ladder to bring it to 1 page without degrading quality:
-  1. **Level 1 (Cross-Section Deduplication)**: Strip duplicate details across sections (e.g. do not duplicate an IEEE publication in both Education and Awards).
-  2. **Level 2 (Horizontal Spacing)**: Tighten company/location/date headers that cause single words or dates to wrap onto a second line.
-  3. **Level 3 (Prune Secondary Bullets)**: Drop secondary bullets from lower-priority projects (e.g. reduce a project from 2 bullets to 1 bullet).
-  4. **Strictly Banned**: Never compress a bullet by dropping a crown-jewel comparative benchmark (e.g. "OpenAI o200k", "mBERT", "arXiv", "IEEE", "0.8372 AUC"). Signal density always takes precedence over generic filler.
-- **ATS Safety**: Single-column body layout only.
-No tables, text boxes, columns, headers/footers, or graphics.
-Standard fonts only (Calibri, Arial, Garamond), 10pt minimum body text.
+### Formatting & Trimming Ladder
+- **Page Budget**: 1 page for <8 years experience.
+  2 pages allowed only for Staff+/8+ years (page 2 must be >=60% full).
+- **Trimming Order on Overflow**:
+  1. Remove cross-section duplicates.
+  2. Tighten headers that wrap onto a second line.
+  3. Drop secondary bullets from lower-priority projects.
+  4. Never drop crown-jewel comparative benchmarks (e.g. `OpenAI o200k`, `mBERT`, `arXiv`, `IEEE`, `AUC`).
+- **ATS Safety**: Single-column body only; no tables, text boxes, columns, headers/footers, or graphics; use Calibri, Arial, or Garamond at >=10pt.
 
-### 2. Section Order by Seniority
-
-ATS parsers require standard headings. Choose `section_order` based on JD seniority:
+### Section Order & Headings
+Use exact headings: `Skills`, `Work Experience`, `Education`, `Projects`, `Awards, Accolades and Certifications`.
 
 | Seniority Signal | Section Order (after contact + headline/summary) |
 |---|---|
-| **New Grad / Intern / <3 years** | Skills, Education, Projects, Work Experience, Awards |
-| **Mid-level / Default** | Skills, Work Experience, Education, Projects, Awards |
-| **Senior / Staff / 8+ years** | Skills, Work Experience, Projects (architecture-heavy first), Education, Awards |
+| New Grad / Intern / <3y | Skills, Education, Projects, Work Experience, Awards |
+| Mid-level / Default | Skills, Work Experience, Education, Projects, Awards |
+| Senior / Staff / 8+y | Skills, Work Experience, Projects, Education, Awards |
 
-Standard heading names: `Skills`, `Work Experience`, `Education`, `Projects`, `Awards, Accolades and Certifications`.
-
-### 3. Headline & Summary Formula (The 6-Second Screen)
-Recruiters spend an average of 6 to 7 seconds on an initial screen before deciding whether to keep reading.
-The top of the resume must hook the reader immediately with three elements: **[Title] + [Credibility] + [Proof]**.
-- **Headline**: Replaces generic "Professional Summary".
-Aim for under 10 words, role-first, signaling depth:
-*e.g. "Senior Backend Engineer | Distributed Systems & High-Throughput Pipelines"*
-- **Summary**: Maximum 40-50 words written LAST.
-Combines target title, scope of credibility (years, scale, or domain depth), and a quantifiable proof anchor:
-*e.g. "Senior Backend Engineer with 6 years scaling distributed payment systems. Architected event-driven Kafka pipelines handling 80k QPS while cutting P99 latency by 40% and saving $35k/year in cloud infrastructure."*
-
-### 4. Contact Information
-Single line, pipe-separated (`|`): Full Name, personal phone, city/state, personal email, LinkedIn, optional GitHub/portfolio.
-Never include full street addresses, company emails, or photos.
-
-### 5. Skills Section (Organized & Front-Loaded)
-Engineering managers spend roughly 40 seconds reviewing a resume and increasingly distrust stacked skills lists that lack demonstrated depth.
-Treat this section as an index of verified capabilities, not an ungrounded keyword dump.
-- **Front-Load Target Skills**: Order skill categories and items so the exact technologies demanded by the target job description appear first.
-- **Group by Category**: Separate categories cleanly:
-`Languages: Go | Python | Java | SQL`
-`Cloud & Data: AWS | PostgreSQL | Kafka | Redis`
-- **Evidence Requirement**: Every primary skill listed here must appear inside at least one Work Experience or Projects bullet with context.
-- **Excluded Skills**: Suppress technologies listed in `excluded_skills` (e.g. jQuery, SVN) unless explicitly required by the job posting.
+### Content Standards
+- **Contact**: Single pipe-separated line (`Name | Phone | City, State | Email | LinkedIn | GitHub/Website`).
+  No street address, company email, or photo.
+- **Headline & Summary**: Headline <10 words (`Role | Core Strength`).
+  Summary <=50 words written last: `[Title] + [Credibility] + [Quantified Proof]`.
+- **Skills**: Group by category, front-load JD stack, back every primary skill with a bullet, and omit `excluded_skills` unless the JD asks for them.
+- **Experience**: Header `Company, Location | Title | MM/YYYY - MM/YYYY`.
+  Use `[Technical Verb] -> [Task/Problem] -> [Metric/Business Logic] -> [Outcome]` when verified metrics exist, or `[Technical Verb] -> [Action] -> [Impact]` when no metric exists.
+  Put tools at the end of bullets, respect `agent_notes`, and never invent numbers or scope.
+- **Projects / Education / Awards**: Pick projects matching the JD stack and pull bullets from the matching `facets` entry in `profile.json` (2-4 bullets per project, heading `Name, Tech1, Tech2`).
+  Include GPA only if >=3.5/4.0.
+  Omit Awards if none are relevant.
+- **Keywords & Hygiene**: Embed JD terms in bullets, spell out acronyms once (e.g. `Amazon Web Services (AWS)`), and omit PII, hobbies, and "References available on request".
+- **Anti-Slop**: Never use `leveraged`, `spearheaded`, `orchestrated`, `championed`, `pioneered`, `utilized`, `delve`, `tapestry`, `multifaceted`, `game-changer`, or `cutting-edge`.
+  Prefer `Architected`, `Profiled`, `Refactored`, `Migrated`, `Benchmarked`, `Decomposed`, `Hardened`, `Provisioned`, `Automated`.
+  Drop `I`, `my`, `we`, `our`, vary opening verbs, never round numbers up, and cut filler (`in order to` -> `to`, `responsible for` -> `built/led`).
+- **Cover Letter (if requested)**: <1 page, named recipient if known, one concrete story, date-owned next step.
 
 ---
 
-### 6. Work Experience: Problem-Consequence Framing & Google XYZ
-
-Format header: `Company, Location | Title | MM/YYYY - MM/YYYY (or Present)`.
-Engineering managers look for candidates who write resumes like a list of problems they solved or made smaller.
-Every bullet must show the business consequence attached to the engineering effort.
-
-#### Bullet Sequence Formulas
-
-- **Tool Placement Rule**: Place tools at the end as supporting detail, never at the start as the headline.
-- **Project Origin Clause**: When noted in candidate profile notes, include why the work was prioritized without inventing backstory.
-
-1. **Primary Sequence (Google XYZ with Business Logic)**:
-Use whenever a verified metric exists.
-Follow: **[Active Technical Verb] -> [Task / Problem Solved] -> [Metric / Business Logic] -> [Outcome / Consequence]**.
-*Formula: Accomplished [X], as measured by [Y], by doing [Z].*
-
-2. **Fallback Sequence (No Metric Available - Never Force or Fabricate)**:
-If a metric does not exist, do not invent one.
-Follow: **[Active Technical Verb] -> [Contribution / Architectural Action] -> [Impact / Business Consequence]**.
-
-#### Quantify Time and Money Saved via Business Logic
-Anchor accomplishments with real financial and operational impact:
-- **Money Saved**: Cloud infrastructure (AWS/GCP spend cut by $X/month), database rightsizing, licensing costs eliminated.
-- **Time Saved**: Engineering toil eliminated (e.g. saving 15 engineering hours/week), CI/CD deploy cycle cut from 45m to 6m.
-- **System Scale & Latency**: Throughput (QPS), P95/P99 latency reductions in ms, concurrent active connections.
-- **Reliability & Risk**: Outage frequency reduced, data loss prevented during peak sales, SLA uptime maintained at 99.99%.
-
-#### Zero Fabrication Policy (Hard Constraint)
-Never invent numbers, tools, or ownership.
-Every metric must trace to `profile.json` or candidate confirmation.
-If a metric is unverified, keep the honest qualitative wording using the Fallback Sequence, or flag it under **Verification Notes**.
-
-#### Anti-"AI Slop" Guidelines (2026 Standards)
-- **Banned Generic Filler Verbs**: Do NOT use *"leveraged"*, *"spearheaded"*, *"orchestrated"*, *"championed"*, *"pioneered"*, or *"utilized"*.
-Avoid robotic buzzwords: *"delve"*, *"tapestry"*, *"multifaceted"*, *"game-changer"*, *"cutting-edge"*.
-- **Required Technical Verbs**: Use precise engineering action verbs: *"Architected"*, *"Profiled"*, *"Refactored"*, *"Migrated"*, *"Benchmarked"*, *"Decomposed"*, *"Hardened"*, *"Provisioned"*, *"Automated"*.
-- **Consequence-Driven "Why"**: State the problem and consequence clearly (e.g., *"decoupled billing via Kafka to eliminate synchronous database locks, preventing checkout drop-offs"*).
-
-#### Humanization / De-AI Checklist
-- [ ] No banned filler verbs in any section.
-- [ ] No two adjacent bullets open with the same verb or grammatical structure.
-- [ ] Sentence lengths vary; rhythmic variety across bullets.
-- [ ] Third-person telegraphic: drop "I", "my", "we", and needless articles.
-- [ ] Understated numbers: never round up (e.g., 6.7 is "over 6.5", never "nearly 7").
-- [ ] Cut filler phrases on sight: *in order to* $\rightarrow$ *to*, *responsible for* $\rightarrow$ *built/led*, *at this point in time* $\rightarrow$ *now*.
-
----
-
-### 7. Projects, Education, Awards
-- **Projects**: Filter and select projects sharing the **exact tech stack** described or demanded by the target job description.
-Do not select generic or mismatched projects when matching technical work exists in the profile.
-- **Faceted Selection**: Projects in `profile.json` contain structured `facets` (e.g. `systems_performance`, `backend_distributed`, `ml_nlp`, `application_security`).
-Inspect the target JD and select bullets directly from the matching facet (e.g. use `systems_performance` for Rust/low-level roles, `backend_distributed` for FastAPI/Docker/concurrency roles, and `ml_nlp` for LLM/evaluation roles).
-Provide 2-4 achievement bullets per project using the problem-outcome sequence.
-Heading: `Name, Tech1, Tech2` with optional hyperlink.
-- **Education**: Degree, grad year, school, location.
-Include GPA only if $\ge 3.5/4.0$.
-- **Awards**: `Year | Notable quantified win | Name of award`.
-Skip section if nothing genuinely relevant exists.
-
-### 8. Keyword Optimization & The Top-Third Test
-- **Contextual Co-occurrence**: Embed must-have JD tools and domain concepts inside concrete Work Experience bullets, not in disconnected keyword dumps.
-- **Surface 2026 Competencies**: Cloud FinOps / spend optimization, AI/vector search, and modern observability (OpenTelemetry, SLO/SLA management).
-- **Abbreviations**: Spell out acronyms at least once: *"Google Cloud Platform (GCP)"*, *"Amazon Web Services (AWS)"*.
-- **The Top-Third Test**: A recruiter's initial screen takes 6 to 7 seconds.
-The top third of page 1 (headline, summary, skills, and current role's first bullets) must independently sell the candidacy.
-
-### 9. What Never Belongs
-Omit photos, date of birth, age, marital status, full street addresses, salary history/expectations, generic hobbies, and "References available on request".
-
-### 10. Optional Cover Letter
-If requested: Keep under 1 page, reader benefit first, address a named human, develop one specific story, and close with a date-owned next step.
-
----
-
-## Data Schemas
-
-### `resume_content.json` (Input to `pipeline.py run`)
-
+## `resume_content.json` Schema
 ```jsonc
 {
-  "contact": {
-    "name": "Jayadithya R",
-    "phone": "+91 ...",
-    "location": "Chennai, India",
-    "email": "name@example.com",
-    "linkedin": "linkedin.com/in/...",
-    "github": "github.com/..."
-  },
-  "headline": "Backend Engineer, 4 years scaling Go & distributed pipelines",
-  "summary": "Specialized in event-driven microservices and database query optimization. Architected Kafka pipelines cutting P99 latency by 40% at 80k QPS.",
-  "skills": [
-    {"category": "Languages", "items": ["Go", "Python", "SQL"]},
-    {"category": "Infrastructure", "items": ["AWS", "Docker", "PostgreSQL", "Kafka"]}
-  ],
-  "experience": [
-    {
-      "company": "Acme Cloud",
-      "location": "Bengaluru, India",
-      "title": "Software Engineer",
-      "start": "03/2023",
-      "end": "Present",
-      "bullets": [
-        "Architected Kafka event streams to decouple checkout from inventory, achieving zero message loss during peak sales at 80k QPS.",
-        "Profiled relational queries and re-indexed PostgreSQL partitions, reducing RDS CPU utilization by 35%."
-      ]
-    }
-  ],
-  "education": [
-    {
-      "degree": "B.Tech in Computer Science",
-      "school": "University Name",
-      "location": "City, India",
-      "grad_year": "2024",
-      "achievements": []
-    }
-  ],
-  "projects": [
-    {
-      "name": "CacheEngine",
-      "tech": ["Go", "Raft"],
-      "url": "github.com/user/cache-engine",
-      "bullets": [
-        "Engineered an in-memory key-value cache with consistent hashing and leader election, sustaining 65k read QPS."
-      ]
-    }
-  ],
-  "awards": [],
-  "section_order": [
-    "contact", "headline_summary", "skills", "experience", "education", "projects", "awards"
-  ]
+  "contact": {"name": "", "phone": "", "location": "", "email": "", "linkedin": "", "github": ""},
+  "headline": "",
+  "summary": "",
+  "skills": [{"category": "Languages", "items": ["Go", "Python"]}],
+  "experience": [{"company": "", "location": "", "title": "", "start": "MM/YYYY", "end": "Present", "bullets": [""]}],
+  "education": [{"degree": "", "school": "", "location": "", "grad_year": "", "achievements": []}],
+  "projects": [{"name": "", "tech": ["Go"], "url": "", "bullets": [""]}],
+  "awards": [{"year": "", "achievement": "", "name": ""}],
+  "section_order": ["contact", "headline_summary", "skills", "experience", "education", "projects", "awards"]
 }
 ```
 
-### `profile.json` (Locked Master Record under `resume_data/profile.json`)
-The candidate's cumulative work history.
-Read strictly from this single locked location (or `~/resume_data/profile.json`).
-Structure matches `resume_content.json`, but contains **all** past accomplishments, `excluded_skills: [...]`, and optional binding `agent_notes: "..."` per job/project.
-Update incrementally with:
-`python3 scripts/resume_store.py profile update --json new_info.json`.
-
----
-
-## Utility Scripts Reference
-
-- `scripts/pipeline.py` - Unified CLI: pre-draft duplicate checks, automated build, deterministic page-budget check, audit, recording, and desktop archive.
-- `scripts/build_resume_docx.py` - ATS docx/PDF builder.
-- `scripts/keyword_audit.py` - Deterministic keyword coverage auditor.
-- `scripts/resume_store.py` - Low-level profile and application tracker store (`profile show`, `app list`, `app view`).
-- `scripts/tracker_push.py` - Syncs applications to the Grey Matter web tracker (`/tracker/`).
-- `scripts/archive_resume.py` - Archives finished resume PDF to `~/Desktop/resume-applications/<DD>-<mmm>/`.
+## Scripts Reference
+- `scripts/pipeline.py` - `check` (duplicates + `--jd` profile digest) and `run` (build, page check, audits, archive, sync).
+- `scripts/resume_store.py` - `profile show [--summary] [--fields a,b]`, `profile update --json <file>`, `app list`, `app view`.
+- `scripts/build_resume_docx.py`, `scripts/keyword_audit.py`, `scripts/signal_audit.py`, `scripts/tracker_push.py`, `scripts/archive_resume.py`.

@@ -283,10 +283,21 @@ def profile_summary(profile):
             }
             for j in jobs
         ]
-    for key in ("education", "projects", "awards"):
+    for key in ("education", "awards"):
         rows = profile.get(key) or []
         if rows:
             out[key] = rows
+    projects = profile.get("projects", []) or []
+    if projects:
+        out["projects"] = [
+            {
+                "name": p.get("name", ""),
+                "tech": p.get("tech") or [],
+                "facets": list((p.get("facets") or {}).keys()),
+                **({"crown_jewels": p["crown_jewels"]} if p.get("crown_jewels") else {}),
+            }
+            for p in projects
+        ]
     return out
 
 

@@ -118,12 +118,23 @@ class TestProfile(StoreTestCase):
         self.assertEqual(len(stored["experience"][0]["bullets"]), 2)
 
     def test_summary_view_is_an_index(self):
-        path = self.write("new_info.json", json.dumps(PROFILE_FRAGMENT))
+        path = self.write("new_info.json", json.dumps({
+            **PROFILE_FRAGMENT,
+            "projects": [{
+                "name": "FastCache",
+                "tech": ["Rust", "Go"],
+                "crown_jewels": ["80k QPS"],
+                "facets": {"systems": ["Built lock-free ring buffer achieving 80k QPS."]},
+            }],
+        }))
         self.run_store("profile", "update", "--json", path)
         result = self.run_store("profile", "show", "--summary")
         self.assertEqual(result.returncode, 0)
         self.assertIn("jobs[1]{company,title,start,end,bullets}:", result.stdout)
         self.assertNotIn("Cut p99 latency", result.stdout)
+        self.assertIn("FastCache", result.stdout)
+        self.assertIn("80k QPS", result.stdout)
+        self.assertNotIn("lock-free ring buffer", result.stdout)
 
     def test_full_view_keeps_the_bullets(self):
         path = self.write("new_info.json", json.dumps(PROFILE_FRAGMENT))

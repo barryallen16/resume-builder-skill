@@ -107,6 +107,60 @@ class TestPipeline(unittest.TestCase):
             pipeline.cmd_check(Args())
             mock_exit.assert_not_called()
 
+    def test_check_with_jd_emits_compact_ranked_digest(self):
+        rich_profile = {
+            **SAMPLE_PROFILE,
+            "projects": [
+                {
+                    "name": "NoisyBlog",
+                    "tech": ["Ruby"],
+                    "description": "This tool and system are built for teams who work with requirements.",
+                    "facets": {"web": ["Built features with strong reliability and experience for teams."]},
+                },
+                {
+                    "name": "FrontendApp",
+                    "tech": ["React", "TypeScript"],
+                    "crown_jewels": ["Lighthouse 99"],
+                    "facets": {"ui": ["Built React dashboard with REST API integration."]},
+                    "bullets": ["Duplicate bullet text."],
+                },
+                {"name": "SvcA", "tech": ["Go"], "bullets": ["Built Go microservice."]},
+                {
+                    "name": "TokenizerX",
+                    "tech": ["Rust"],
+                    "crown_jewels": ["50.2% vs OpenAI o200k"],
+                    "agent_notes": "Keep benchmark wording intact.",
+                    "bullets": ["Built Rust BPE encoder."],
+                },
+            ],
+        }
+        with open(self.profile_path, "w", encoding="utf-8") as f:
+            json.dump(rich_profile, f)
+        fe_jd_text = "Frontend Engineer: React.js, TypeScript, REST API integration, Go. Who can apply: candidates with strong experience."
+        fe_jd = os.path.join(self.temp_dir, "fe_jd.txt")
+        with open(fe_jd, "w", encoding="utf-8") as f:
+            f.write(fe_jd_text)
+
+        digest = pipeline._compact_profile_for_jd(rich_profile, fe_jd_text, top_n=3)
+        matched_names = [p["name"] for p in digest["matched_projects"]]
+        self.assertEqual(matched_names[0], "FrontendApp")
+        self.assertNotIn("bullets", digest["matched_projects"][0])
+        self.assertEqual([p["name"] for p in digest["other_projects"]], ["TokenizerX"])
+        self.assertEqual(digest["other_projects"][0]["crown_jewels"], ["50.2% vs OpenAI o200k"])
+        self.assertEqual(digest["other_projects"][0]["agent_notes"], "Keep benchmark wording intact.")
+
+        class Args:
+            company = "NewCo"
+            role = "Frontend Lead"
+            data_dir = self.data_dir
+            jd = fe_jd
+
+        with patch("pipeline.axi.emit") as mock_emit:
+            pipeline.cmd_check(Args())
+            emitted = mock_emit.call_args[0][0]
+            self.assertIn("profile_digest", emitted)
+            self.assertEqual(emitted["profile_digest"]["matched_projects"][0]["name"], "FrontendApp")
+
     def test_check_duplicate_blocked(self):
         apps_dir = os.path.join(self.data_dir, "applications")
         os.makedirs(apps_dir, exist_ok=True)
