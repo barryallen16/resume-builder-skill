@@ -48,12 +48,20 @@ resume-builder/
 
 Every other script is stdlib-only.
 
+## Setup with any coding agent
+
+Paste this prompt into Claude Code, OpenClaw, Hermes Agent, Codex, or any other coding agent:
+
+```text
+Install the resume-builder skill from https://github.com/barryallen16/resume-builder-skill.git into my agent's skills directory, run `uv sync` (or `pip install python-docx`), and verify whether `soffice` (LibreOffice) is available for PDF export.
+```
+
 ## Quickstart
 
 ```bash
 # 1. Clone (or download) this repo
-git clone https://github.com/barryallen16/ats-resume-creation-skill.git
-cd ats-resume-creation-skill
+git clone https://github.com/barryallen16/resume-builder-skill.git
+cd resume-builder-skill
 
 # 2. Install the Python dependency
 uv sync                                  # or: pip install python-docx

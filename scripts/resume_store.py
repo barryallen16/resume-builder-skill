@@ -301,6 +301,53 @@ def profile_summary(profile):
     return out
 
 
+def _search_profile(profile, terms):
+    def matches_any(text):
+        low = str(text or "").lower()
+        return any(t in low for t in terms)
+
+    hits = []
+    for key in ("headline", "summary"):
+        if profile.get(key) and matches_any(profile[key]):
+            hits.append({"section": key, "text": profile[key]})
+    for row in profile.get("skills", []) or []:
+        matched_items = [it for it in row.get("items", []) or [] if matches_any(it)]
+        if matched_items or matches_any(row.get("category", "")):
+            hits.append({"section": "skills", "category": row.get("category", ""), "items": matched_items or row.get("items", [])})
+    for job in profile.get("experience", []) or []:
+        matched_bullets = [b for b in job.get("bullets", []) or [] if matches_any(b)]
+        if matched_bullets or matches_any(job.get("title", "")) or matches_any(job.get("company", "")):
+            hits.append({
+                "section": "experience",
+                "company": job.get("company", ""),
+                "title": job.get("title", ""),
+                "bullets": matched_bullets,
+            })
+    for proj in profile.get("projects", []) or []:
+        matched_lines = []
+        if proj.get("description") and matches_any(proj["description"]):
+            matched_lines.append(proj["description"])
+        for b in proj.get("bullets", []) or []:
+            if matches_any(b):
+                matched_lines.append(b)
+        for facet_name, facet_bullets in (proj.get("facets") or {}).items():
+            for b in facet_bullets or []:
+                if matches_any(b) and b not in matched_lines:
+                    matched_lines.append(f"[{facet_name}] {b}")
+        matched_tech = [t for t in proj.get("tech", []) or [] if matches_any(t)]
+        if matched_lines or matched_tech or matches_any(proj.get("name", "")):
+            item = {"section": "projects", "name": proj.get("name", "")}
+            if matched_tech:
+                item["tech"] = matched_tech
+            if matched_lines:
+                item["matches"] = matched_lines
+            hits.append(item)
+    for award in profile.get("awards", []) or []:
+        if matches_any(award.get("name", "")) or matches_any(award.get("achievement", "")):
+            hits.append({"section": "awards", "name": award.get("name", ""), "achievement": award.get("achievement", "")})
+    return hits
+
+
 def cmd_profile_show(args):
     path = profile_path(args.data_dir)
     profile = load_json(path, None)
@@ -308,6 +355,34 @@ def cmd_profile_show(args):
         print(f"profile: none at {path}")
         axi.print_hints([
             "Run `resume_store.py profile update --json <file>` to record the candidate's history",
+        ])
+        return
+    stats = profile_stats(profile)
+    projects_arg = getattr(args, "projects", None)
+    search_arg = getattr(args, "search", None)
+    if projects_arg:
+        queries = [q.strip().lower() for q in projects_arg.split(",") if q.strip()]
+        selected = [
+            p for p in (profile.get("projects") or [])
+            if p.get("name", "").lower() in queries or any(q in p.get("name", "").lower() for q in queries)
+        ]
+        out = {"stats": stats, "projects": selected}
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=False))
+            return
+        axi.emit(out, hints=[
+            "Run `resume_store.py profile show --search <term>` to verify specific skills before listing gaps",
+        ])
+        return
+    if search_arg:
+        terms = [t.strip().lower() for t in search_arg.split(",") if t.strip()]
+        matches = _search_profile(profile, terms)
+        out = {"query": terms, "match_count": len(matches), "matches": matches}
+        if args.json:
+            print(json.dumps(out, indent=2, ensure_ascii=False))
+            return
+        axi.emit(out, hints=[
+            "Run `resume_store.py profile show --projects <name>` to read a matched project's full facets",
         ])
         return
     if args.json:
@@ -318,7 +393,6 @@ def cmd_profile_show(args):
             "Run `resume_store.py profile show` for every bullet and project",
         ])
         return
-    stats = profile_stats(profile)
     if args.fields:
         profile = {k: v for k, v in profile.items() if k in args.fields}
     out = {"stats": stats}
@@ -779,6 +853,8 @@ def main():
     show_p.add_argument("--fields", help="Comma-separated top-level sections to include "
                                          "(contact,headline,summary,skills,excluded_skills,"
                                          "experience,education,projects,awards)")
+    show_p.add_argument("--projects", help="Comma-separated project names to inspect in full")
+    show_p.add_argument("--search", help="Comma-separated terms to search across the profile")
     show_p.add_argument("--json", action="store_true", help="Print raw JSON instead of TOON")
 
     up = profile_sub.add_parser("update", parents=[base_parser])

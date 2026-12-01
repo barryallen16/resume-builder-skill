@@ -161,6 +161,54 @@ class TestPipeline(unittest.TestCase):
             self.assertIn("profile_digest", emitted)
             self.assertEqual(emitted["profile_digest"]["matched_projects"][0]["name"], "FrontendApp")
 
+    def test_digest_splits_hyphenated_terms_and_exposes_other_project_context(self):
+        ai_profile = {
+            **SAMPLE_PROFILE,
+            "projects": [
+                {"name": "InfraA", "tech": ["Python", "Docker", "FastAPI"], "bullets": ["Built API service."]},
+                {"name": "InfraB", "tech": ["Python", "Docker", "FastAPI"], "bullets": ["Built worker service."]},
+                {
+                    "name": "InfraC",
+                    "tech": ["Python", "Docker", "FastAPI"],
+                    "description": "Billing service with FastAPI endpoints.",
+                    "bullets": ["Built billing service."],
+                },
+                {
+                    "name": "EvalApp",
+                    "tech": ["PyTorch"],
+                    "description": "Vision pipeline validated with blind ratings and synthetic data.",
+                    "facets": {"eval": ["Evaluated quality using Llama-4 Judge across 1000 images."]},
+                },
+            ],
+        }
+        jd_text = "Agentic AI Intern: Python, FastAPI, Docker, LLM-as-a-judge evals."
+        digest = pipeline._compact_profile_for_jd(ai_profile, jd_text, top_n=2)
+        matched_names = [p["name"] for p in digest["matched_projects"]]
+        self.assertIn("EvalApp", matched_names)
+        other_infra = next(p for p in digest["other_projects"] if p["name"] == "InfraC")
+        self.assertIn("Billing service", other_infra["description"])
+        self.assertTrue(other_infra["jd_hits"])
+
+        eval_digest = pipeline._compact_profile_for_jd(
+            {
+                **SAMPLE_PROFILE,
+                "projects": [
+                    {"name": "TopMatch", "tech": ["Python", "FastAPI", "Docker"], "bullets": ["LLM-as-a-judge evals."]},
+                    {
+                        "name": "EvalApp",
+                        "tech": ["PyTorch"],
+                        "description": "Vision pipeline validated with blind ratings and synthetic data.",
+                        "facets": {"eval": ["Evaluated quality using Llama-4 Judge across 1000 images."]},
+                    },
+                ],
+            },
+            jd_text,
+            top_n=1,
+        )
+        eval_other = next(p for p in eval_digest["other_projects"] if p["name"] == "EvalApp")
+        self.assertIn("Vision pipeline", eval_other["description"])
+        self.assertIn("judge", eval_other["jd_hits"])
+
     def test_check_duplicate_blocked(self):
         apps_dir = os.path.join(self.data_dir, "applications")
         os.makedirs(apps_dir, exist_ok=True)

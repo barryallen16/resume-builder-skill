@@ -28,6 +28,7 @@ import argparse
 import contextlib
 import datetime
 import json
+import math
 import os
 import re
 import shutil
@@ -149,13 +150,27 @@ def sync_tracker(data_dir: str):
 
 # ------------------------------------------------------------------ Subcommands
 
+_DIGEST_STOPWORDS = keyword_audit.STOPWORDS | {
+    "as", "at", "by", "in", "is", "it", "of", "on", "or", "re", "to", "an",
+    "be", "do", "if", "no", "so", "up", "we", "he", "my", "us", "vs",
+    "into", "using", "built", "build", "based",
+}
+
+
 def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict:
     def norm_tokens(text: str) -> set:
-        toks = {
-            t.lower()
-            for t in keyword_audit.tokenize(text)
-            if len(t) >= 2 and t.lower() not in keyword_audit.STOPWORDS and not t.isdigit()
-        }
+        toks = set()
+        for raw in keyword_audit.tokenize(text):
+            tl = raw.lower()
+            parts = [tl, *re.split(r"[-_/]+", tl)]
+            for p in parts:
+                if len(p) < 2 or p in _DIGEST_STOPWORDS or p.isdigit():
+                    continue
+                toks.add(p)
+                if p.endswith("s") and len(p) >= 4 and not p.endswith("ss"):
+                    stem = p[:-1]
+                    if stem not in _DIGEST_STOPWORDS:
+                        toks.add(stem)
         expanded = set(toks)
         for t in toks:
             if t in keyword_audit.TECH_SYNONYMS:
@@ -164,24 +179,6 @@ def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict
 
     jd_tokens = norm_tokens(jd_text)
 
-    def score_project(proj: dict) -> tuple:
-        tech_toks = set()
-        for t in proj.get("tech") or []:
-            tl = t.lower()
-            tech_toks.add(tl)
-            if tl in keyword_audit.TECH_SYNONYMS:
-                tech_toks.add(keyword_audit.TECH_SYNONYMS[tl])
-            tech_toks |= norm_tokens(t)
-        tech_hits = len(tech_toks & jd_tokens)
-        body_text = " ".join(
-            [proj.get("name", ""), proj.get("description", "")]
-            + list((proj.get("facets") or {}).keys())
-            + [b for bl in (proj.get("facets") or {}).values() for b in (bl or [])]
-            + (proj.get("bullets") or [])
-        )
-        body_hits = len(norm_tokens(body_text) & jd_tokens)
-        return (tech_hits * 3 + body_hits, tech_hits)
-
     digest = {
         k: profile[k]
         for k in ("contact", "headline", "summary", "skills", "excluded_skills", "experience", "education", "awards")
@@ -189,12 +186,41 @@ def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict
     }
     projects = profile.get("projects") or []
     if projects:
+        proj_tokens = []
+        df = {}
+        for p in projects:
+            tech_toks = set()
+            for t in p.get("tech") or []:
+                tech_toks |= norm_tokens(t)
+            body_text = " ".join(
+                [p.get("name", ""), p.get("description", "")]
+                + list((p.get("facets") or {}).keys())
+                + [b for bl in (p.get("facets") or {}).values() for b in (bl or [])]
+                + (p.get("bullets") or [])
+                + (p.get("crown_jewels") or [])
+            )
+            body_toks = norm_tokens(body_text)
+            for tok in tech_toks | body_toks:
+                df[tok] = df.get(tok, 0) + 1
+            proj_tokens.append((p, tech_toks, body_toks))
+
+        n_projs = len(projects)
+
+        def idf(tok: str) -> float:
+            return math.log((1.0 + n_projs) / df.get(tok, 1))
+
+        def score_project(tech_toks: set, body_toks: set) -> tuple:
+            tech_matched = tech_toks & jd_tokens
+            body_matched = (body_toks - tech_toks) & jd_tokens
+            score = sum(idf(t) * 1.5 for t in tech_matched) + sum(idf(t) for t in body_matched)
+            return (round(score, 6), len(tech_matched), tech_matched | body_matched)
+
         scored = sorted(
-            ((score_project(p), i, p) for i, p in enumerate(projects)),
+            ((score_project(tech_toks, body_toks), i, p) for i, (p, tech_toks, body_toks) in enumerate(proj_tokens)),
             key=lambda t: (-t[0][0], -t[0][1], t[1]),
         )
         matched, other = [], []
-        for rank_pos, (_, _, p) in enumerate(scored):
+        for rank_pos, ((_, _, all_matched), _, p) in enumerate(scored):
             if rank_pos < top_n:
                 entry = dict(p)
                 if entry.get("facets"):
@@ -209,6 +235,11 @@ def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict
                     "tech": p.get("tech") or [],
                     "facets": list((p.get("facets") or {}).keys()),
                 }
+                desc = (p.get("description") or "").strip()
+                if desc:
+                    item["description"] = desc[:280] + ("..." if len(desc) > 280 else "")
+                if all_matched:
+                    item["jd_hits"] = sorted(all_matched, key=lambda t: (-idf(t), t))[:8]
                 if p.get("crown_jewels"):
                     item["crown_jewels"] = p["crown_jewels"]
                 if p.get("agent_notes"):

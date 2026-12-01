@@ -22,7 +22,8 @@ python3 scripts/pipeline.py check --company "Acme Corp" --role "Backend Engineer
 ```
 - Exit code 1 (`duplicate_found`): Stop and confirm with the user (or pass `--force` to `run`).
 - Missing profile: Interview candidate, write `new_info.json`, and run `python3 scripts/resume_store.py profile update --json new_info.json`.
-- Passing `--jd` returns `profile_digest` (core history + top matching projects + index of remaining projects) so you do not need to read the full `profile.json`.
+- Passing `--jd` returns `profile_digest` (core history, top matching projects, and `description` + `jd_hits` for `other_projects`) so you do not need to read all of `profile.json`.
+- If an `other_projects` entry looks relevant to the JD, inspect its facets with `python3 scripts/resume_store.py profile show --projects name1,name2`.
 - **Locked Profile Path**: Read candidate history only from `resume_data/profile.json` (or `~/resume_data/profile.json`), never from old application archives or scratch files.
 
 ### Turn 2: Draft & Run Pipeline
@@ -38,7 +39,8 @@ This automatically:
 4. Records the application under `resume_data/applications/<id>/` and archives the PDF to `~/Desktop/resume-applications/<DD>-<mmm>/` (non-PDF artifacts go to `temp/<DD>-<mmm>/`).
 5. Syncs web tracker and marks `is_applied = 1` in `jobs.db` if `--job-id` is given.
 
-End your reply with a concise summary and 2-4 bullets under **Gaps & Verification Notes** for any unverified numbers or missing JD requirements.
+Before listing a missing JD requirement under **Gaps & Verification Notes**, check `other_projects` and run `python3 scripts/resume_store.py profile show --search term1,term2` to confirm it is absent from `profile.json`.
+End your reply with a concise summary and 2-4 bullets under **Gaps & Verification Notes** for any unverified numbers or confirmed missing JD requirements.
 
 ---
 
@@ -100,5 +102,5 @@ Use exact headings: `Skills`, `Work Experience`, `Education`, `Projects`, `Award
 
 ## Scripts Reference
 - `scripts/pipeline.py` - `check` (duplicates + `--jd` profile digest) and `run` (build, page check, audits, archive, sync).
-- `scripts/resume_store.py` - `profile show [--summary] [--fields a,b]`, `profile update --json <file>`, `app list`, `app view`.
+- `scripts/resume_store.py` - `profile show [--summary] [--fields a,b] [--projects a,b] [--search term1,term2]`, `profile update --json <file>`, `app list`, `app view`.
 - `scripts/build_resume_docx.py`, `scripts/keyword_audit.py`, `scripts/signal_audit.py`, `scripts/tracker_push.py`, `scripts/archive_resume.py`.
