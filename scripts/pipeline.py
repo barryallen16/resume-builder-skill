@@ -11,8 +11,9 @@ Replaces multi-turn manual tool-calling with a single automated pass:
   3. Audits keyword coverage and detects excluded skill leaks.
   4. Verifies PDF text-layer hyphenation survival (ats_hyphen_check).
   5. Records application to persistent index and stores artifacts (resume_store).
-  6. Archives PDF to candidate's dated Desktop archive (~/Desktop/resume-applications).
-  7. Syncs with Grey Matter web tracker (graceful if offline).
+  6. Archives PDF to candidate's dated Desktop folder (~/Desktop/resume-applications/<DD>-<mmm>/).
+  7. Preserves .docx, .md, .txt, JSON, and companion files under ~/Desktop/resume-applications/temp/<DD>-<mmm>/.
+  8. Syncs with Grey Matter web tracker (graceful if offline).
 
 Usage:
     # 1. Pre-draft check (duplicate check & candidate history summary)
@@ -24,8 +25,10 @@ Usage:
 """
 
 import argparse
+import contextlib
 import datetime
 import json
+import math
 import os
 import re
 import shutil
@@ -39,6 +42,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 import axi  # noqa: E402
+import keyword_audit  # noqa: E402
 import resume_store  # noqa: E402
 from tracker_push import friendly_stem  # noqa: E402
 
@@ -48,11 +52,7 @@ _HOME_RESUME_DATA = os.path.expanduser(os.path.join("~", "resume_data"))
 DEFAULT_DATA_DIR = os.environ.get("RESUME_DATA_DIR") or (
     _HOME_RESUME_DATA
     if os.path.isfile(os.path.join(_HOME_RESUME_DATA, "profile.json"))
-    else (
-        "resume_data"
-        if os.path.isfile(os.path.join("resume_data", "profile.json"))
-        else "resume_data"
-    )
+    else "resume_data"
 )
 DEFAULT_DEST_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "resume-applications")
 
@@ -102,6 +102,22 @@ def check_hyphen_survival(content_path: str, pdf_path: str):
     return []
 
 
+def run_signal_audit(content_path: str, profile_path: Optional[str] = None) -> Optional[str]:
+    """Run signal_audit to ensure no crown-jewel benchmarks were dropped."""
+    if not profile_path or not os.path.exists(profile_path):
+        return None
+    cmd = [
+        sys.executable,
+        os.path.join(_HERE, "signal_audit.py"),
+        "--content", content_path,
+        "--profile", profile_path,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        return res.stdout or res.stderr or "Missing crown-jewel benchmarks."
+    return None
+
+
 def run_keyword_audit(content_path: str, jd_path: str, profile_path: Optional[str] = None):
     """Run keyword_audit and extract key advisory findings."""
     cmd = [
@@ -133,6 +149,107 @@ def sync_tracker(data_dir: str):
 
 
 # ------------------------------------------------------------------ Subcommands
+
+_DIGEST_STOPWORDS = keyword_audit.STOPWORDS | {
+    "as", "at", "by", "in", "is", "it", "of", "on", "or", "re", "to", "an",
+    "be", "do", "if", "no", "so", "up", "we", "he", "my", "us", "vs",
+    "into", "using", "built", "build", "based",
+}
+
+
+def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict:
+    def norm_tokens(text: str) -> set:
+        toks = set()
+        for raw in keyword_audit.tokenize(text):
+            tl = raw.lower()
+            parts = [tl, *re.split(r"[-_/]+", tl)]
+            for p in parts:
+                if len(p) < 2 or p in _DIGEST_STOPWORDS or p.isdigit():
+                    continue
+                toks.add(p)
+                if p.endswith("s") and len(p) >= 4 and not p.endswith("ss"):
+                    stem = p[:-1]
+                    if stem not in _DIGEST_STOPWORDS:
+                        toks.add(stem)
+        expanded = set(toks)
+        for t in toks:
+            if t in keyword_audit.TECH_SYNONYMS:
+                expanded.add(keyword_audit.TECH_SYNONYMS[t])
+        return expanded
+
+    jd_tokens = norm_tokens(jd_text)
+
+    digest = {
+        k: profile[k]
+        for k in ("contact", "headline", "summary", "skills", "excluded_skills", "experience", "education", "awards")
+        if profile.get(k)
+    }
+    projects = profile.get("projects") or []
+    if projects:
+        proj_tokens = []
+        df = {}
+        for p in projects:
+            tech_toks = set()
+            for t in p.get("tech") or []:
+                tech_toks |= norm_tokens(t)
+            body_text = " ".join(
+                [p.get("name", ""), p.get("description", "")]
+                + list((p.get("facets") or {}).keys())
+                + [b for bl in (p.get("facets") or {}).values() for b in (bl or [])]
+                + (p.get("bullets") or [])
+                + (p.get("crown_jewels") or [])
+            )
+            body_toks = norm_tokens(body_text)
+            for tok in tech_toks | body_toks:
+                df[tok] = df.get(tok, 0) + 1
+            proj_tokens.append((p, tech_toks, body_toks))
+
+        n_projs = len(projects)
+
+        def idf(tok: str) -> float:
+            return math.log((1.0 + n_projs) / df.get(tok, 1))
+
+        def score_project(tech_toks: set, body_toks: set) -> tuple:
+            tech_matched = tech_toks & jd_tokens
+            body_matched = (body_toks - tech_toks) & jd_tokens
+            score = sum(idf(t) * 1.5 for t in tech_matched) + sum(idf(t) for t in body_matched)
+            return (round(score, 6), len(tech_matched), tech_matched | body_matched)
+
+        scored = sorted(
+            ((score_project(tech_toks, body_toks), i, p) for i, (p, tech_toks, body_toks) in enumerate(proj_tokens)),
+            key=lambda t: (-t[0][0], -t[0][1], t[1]),
+        )
+        matched, other = [], []
+        for rank_pos, ((_, _, all_matched), _, p) in enumerate(scored):
+            if rank_pos < top_n:
+                entry = dict(p)
+                if entry.get("facets"):
+                    entry.pop("description", None)
+                    entry.pop("bullets", None)
+                elif entry.get("bullets"):
+                    entry.pop("description", None)
+                matched.append(entry)
+            else:
+                item = {
+                    "name": p.get("name", ""),
+                    "tech": p.get("tech") or [],
+                    "facets": list((p.get("facets") or {}).keys()),
+                }
+                desc = (p.get("description") or "").strip()
+                if desc:
+                    item["description"] = desc[:280] + ("..." if len(desc) > 280 else "")
+                if all_matched:
+                    item["jd_hits"] = sorted(all_matched, key=lambda t: (-idf(t), t))[:8]
+                if p.get("crown_jewels"):
+                    item["crown_jewels"] = p["crown_jewels"]
+                if p.get("agent_notes"):
+                    item["agent_notes"] = p["agent_notes"]
+                other.append(item)
+        digest["matched_projects"] = matched
+        if other:
+            digest["other_projects"] = other
+    return digest
+
 
 def cmd_check(args):
     """Pre-drafting check: verify duplicate status and candidate profile."""
@@ -183,6 +300,11 @@ def cmd_check(args):
             for r in near
         ]
 
+    jd_path = getattr(args, "jd", None)
+    if jd_path and os.path.isfile(jd_path):
+        with open(jd_path, "r", encoding="utf-8") as f:
+            out["profile_digest"] = _compact_profile_for_jd(profile, f.read())
+
     hints = [
         "Profile loaded and duplicate check passed. Proceed to draft resume_content.json.",
         f"Then run: python3 scripts/pipeline.py run --content resume_content.json --jd <jd.txt> --company {args.company!r} --role {args.role!r}",
@@ -219,12 +341,18 @@ def cmd_run(args):
             hint="Confirm with the candidate first, then re-run with --force",
         )
 
-    # 3. Determine output docx path
+    # 3. Determine output docx path & temp directory
+    when = datetime.datetime.now()
+    folder = f"{when:%d-%b}".lower()
+    temp_dir = os.path.join(dest_dir, "temp", folder)
+    os.makedirs(temp_dir, exist_ok=True)
+
     out_docx = args.out
     if not out_docx:
         candidate_name = content.get("contact", {}).get("name", "")
         friendly_stem_str = friendly_stem(candidate_name, args.role)
-        out_docx = f"{friendly_stem_str}.docx" if friendly_stem_str else "resume.docx"
+        stem_name = f"{friendly_stem_str}.docx" if friendly_stem_str else "resume.docx"
+        out_docx = os.path.join(temp_dir, stem_name)
 
     # 4. Build docx and PDF
     build_cmd = [
@@ -264,8 +392,24 @@ def cmd_run(args):
     # 6. ATS Hyphen Check
     broken_hyphens = check_hyphen_survival(args.content, out_pdf)
 
-    # 7. Keyword Audit
+    # 7. Crown Jewel Signal Retention Audit
     prof_path = getattr(args, "profile", None) or os.path.join(data_dir, "profile.json")
+    signal_advisory = []
+    if prof_path and os.path.exists(prof_path):
+        signal_err = run_signal_audit(args.content, prof_path)
+        if signal_err:
+            if getattr(args, "strict_signal", False):
+                axi.fail(
+                    f"Signal retention audit failed:\n{signal_err}",
+                    hint=(
+                        "Do NOT prune flagship comparative metrics (e.g. OpenAI o200k, IEEE, arXiv) to satisfy "
+                        "page budget. Tighten horizontal phrasing or drop secondary bullets instead."
+                    ),
+                )
+            else:
+                signal_advisory = [line.strip() for line in signal_err.splitlines() if line.strip()]
+
+    # 8. Keyword Audit
     audit_data = run_keyword_audit(args.content, args.jd, prof_path)
 
     # 8. Record Application in resume_store
@@ -315,14 +459,78 @@ def cmd_run(args):
     # 9. Archive to candidate desktop archive
     archived_target = None
     if getattr(args, "archive", True):
-        when = datetime.datetime.now()
-        folder = f"{when:%d-%b}".lower()
         candidate_name = content.get("contact", {}).get("name", "")
         archive_stem = friendly_stem(candidate_name, args.role) or "resume"
-        target_dir = os.path.join(dest_dir, folder)
-        os.makedirs(target_dir, exist_ok=True)
-        archived_target = os.path.join(target_dir, f"{archive_stem}.pdf")
-        shutil.copyfile(out_pdf, archived_target)
+
+        # Put final PDF in dated folder (<dest-dir>/<DD>-<mmm>/<stem>.pdf)
+        dated_dir = os.path.join(dest_dir, folder)
+        os.makedirs(dated_dir, exist_ok=True)
+        archived_target = os.path.join(dated_dir, f"{archive_stem}.pdf")
+        if os.path.abspath(out_pdf) != os.path.abspath(archived_target):
+            shutil.copyfile(out_pdf, archived_target)
+
+        # Keep temp/<folder>/ for non-PDF artifacts only
+        os.makedirs(temp_dir, exist_ok=True)
+        if os.path.dirname(os.path.abspath(out_pdf)) == os.path.abspath(temp_dir) and os.path.exists(out_pdf):
+            os.remove(out_pdf)
+
+        temp_docx = os.path.join(temp_dir, f"{archive_stem}.docx")
+        if os.path.exists(out_docx) and os.path.abspath(out_docx) != os.path.abspath(temp_docx):
+            shutil.copyfile(out_docx, temp_docx)
+
+        # Sibling files (.md, .txt) into temp_dir
+        for ext in (".md", ".txt"):
+            sib = os.path.splitext(out_docx)[0] + ext
+            if os.path.exists(sib):
+                target_sib = os.path.join(temp_dir, f"{archive_stem}{ext}")
+                if os.path.abspath(sib) != os.path.abspath(target_sib):
+                    shutil.copyfile(sib, target_sib)
+
+        # Content JSON and JD text into temp_dir
+        if args.content and os.path.exists(args.content):
+            temp_content = os.path.join(temp_dir, "resume_content.json")
+            if os.path.abspath(args.content) != os.path.abspath(temp_content):
+                shutil.copyfile(args.content, temp_content)
+
+        if args.jd and os.path.exists(args.jd):
+            temp_jd = os.path.join(temp_dir, "job_description.txt")
+            if os.path.abspath(args.jd) != os.path.abspath(temp_jd):
+                shutil.copyfile(args.jd, temp_jd)
+
+        # Companion files into temp_dir
+        for comp_attr, comp_name in [
+            ("cover_letter", None),
+            ("strategy_file", "strategy.txt"),
+            ("gaps_file", "gaps.txt"),
+            ("changelog_file", "changelog.txt"),
+        ]:
+            comp_path = getattr(args, comp_attr, None)
+            if comp_path and os.path.exists(comp_path):
+                dest_name = comp_name or os.path.basename(comp_path)
+                target_comp = os.path.join(temp_dir, dest_name)
+                if os.path.abspath(comp_path) != os.path.abspath(target_comp):
+                    shutil.copyfile(comp_path, target_comp)
+
+        # Clean CWD of intermediate artifacts so harness directory is never scattered
+        cwd = os.path.abspath(os.getcwd())
+        if cwd != os.path.abspath(temp_dir):
+            clean_targets = [args.content, args.jd, out_docx, out_pdf]
+            for ext in (".md", ".txt"):
+                clean_targets.append(os.path.splitext(out_docx)[0] + ext)
+            for comp_attr in ("cover_letter", "strategy_file", "gaps_file", "changelog_file"):
+                clean_targets.append(getattr(args, comp_attr, None))
+
+            for fpath in clean_targets:
+                if fpath and os.path.exists(fpath):
+                    abs_f = os.path.abspath(fpath)
+                    # Never delete the target PDF or candidate profile
+                    if (
+                        os.path.dirname(abs_f) == cwd
+                        and abs_f != os.path.abspath(archived_target)
+                        and not abs_f.endswith("profile.json")
+                    ):
+                        with contextlib.suppress(OSError):
+                            os.remove(abs_f)
 
     # 10. Sync with Grey Matter Tracker
     tracker_synced = False
@@ -330,15 +538,16 @@ def cmd_run(args):
         tracker_synced, _ = sync_tracker(data_dir)
 
     # Build pipeline summary output
+    final_docx = os.path.join(temp_dir, f"{archive_stem}.docx") if getattr(args, "archive", True) and os.path.exists(os.path.join(temp_dir, f"{archive_stem}.docx")) else out_docx
     out = {
         "result": "success",
         "application_id": app_id,
         "ref": resume_store.app_ref(new_row),
         "pages": f"{actual_pages} of {target_pages} (budget met)",
         "files": {
-            "docx": out_docx,
-            "pdf": out_pdf,
-            "archived": archived_target or "skipped",
+            "docx": final_docx,
+            "pdf": archived_target or out_pdf,
+            "temp_dir": temp_dir,
         },
         "tracker_sync": "synced" if tracker_synced else "offline_or_skipped",
     }
@@ -367,6 +576,8 @@ def cmd_run(args):
 
         if advisory:
             out["audit_advisory"] = advisory
+    if signal_advisory:
+        out["signal_warnings"] = signal_advisory
 
     # 11. Sync back to jobpipe jobs.db if job_id is provided
     job_id = getattr(args, "job_id", None)
@@ -402,8 +613,15 @@ def cmd_run(args):
 
     hints = [
         f"Application recorded under {app_id} (ref: {resume_store.app_ref(new_row)}).",
-        f"Submit friendly PDF: {out_pdf}",
+        f"Submit PDF: {archived_target or out_pdf}",
+        f"Intermediate artifacts stored under: {temp_dir}",
     ]
+    advisory_data = out.get("audit_advisory", {})
+    if advisory_data.get("missing_jd_terms") or advisory_data.get("underrepresented_terms"):
+        hints.append(
+            "Do not force missing_jd_terms or underrepresented_terms without real candidate "
+            "experience; record true gaps instead."
+        )
     if jobpipe_synced:
         hints.append(f"Auto-synced: Job {job_id} marked as applied in jobpipe.")
     if not tracker_synced and getattr(args, "tracker", True):
@@ -428,6 +646,7 @@ def main():
     check_p = sub.add_parser("check", parents=[base_parser], help="Verify duplicate status and candidate profile")
     check_p.add_argument("--company", required=True, help="Target company name")
     check_p.add_argument("--role", required=True, help="Target role title")
+    check_p.add_argument("--jd", help="Optional job description file to emit compact matching profile digest")
 
     # Run subcommand
     run_p = sub.add_parser("run", parents=[base_parser], help="Build, verify layout, audit, record, and archive")
@@ -452,6 +671,7 @@ def main():
     run_p.add_argument("--changelog-file", help="Optional changelog file")
     run_p.add_argument("--job-id", help="Optional jobpipe job ID (source:ext_id) to auto-mark as applied in jobs.db")
     run_p.add_argument("--job-db", help="Optional path to jobpipe jobs.db")
+    run_p.add_argument("--strict-signal", action="store_true", help="Fail closed if any crown-jewel benchmark from profile.json is dropped")
 
     args = parser.parse_args()
 

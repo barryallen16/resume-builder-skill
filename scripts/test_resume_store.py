@@ -118,18 +118,58 @@ class TestProfile(StoreTestCase):
         self.assertEqual(len(stored["experience"][0]["bullets"]), 2)
 
     def test_summary_view_is_an_index(self):
-        path = self.write("new_info.json", json.dumps(PROFILE_FRAGMENT))
+        path = self.write("new_info.json", json.dumps({
+            **PROFILE_FRAGMENT,
+            "projects": [{
+                "name": "FastCache",
+                "tech": ["Rust", "Go"],
+                "crown_jewels": ["80k QPS"],
+                "facets": {"systems": ["Built lock-free ring buffer achieving 80k QPS."]},
+            }],
+        }))
         self.run_store("profile", "update", "--json", path)
         result = self.run_store("profile", "show", "--summary")
         self.assertEqual(result.returncode, 0)
         self.assertIn("jobs[1]{company,title,start,end,bullets}:", result.stdout)
         self.assertNotIn("Cut p99 latency", result.stdout)
+        self.assertIn("FastCache", result.stdout)
+        self.assertIn("80k QPS", result.stdout)
+        self.assertNotIn("lock-free ring buffer", result.stdout)
 
     def test_full_view_keeps_the_bullets(self):
         path = self.write("new_info.json", json.dumps(PROFILE_FRAGMENT))
         self.run_store("profile", "update", "--json", path)
         result = self.run_store("profile", "show")
         self.assertIn("Cut p99 latency", result.stdout)
+
+    def test_profile_show_projects_and_search(self):
+        path = self.write("new_info.json", json.dumps({
+            **PROFILE_FRAGMENT,
+            "projects": [
+                {
+                    "name": "FitCheck",
+                    "tech": ["PyTorch", "Llama-4"],
+                    "description": "Distilled fashion model.",
+                    "facets": {"eval": ["Validated via Llama-4 Judge across 1000 images."]},
+                },
+                {
+                    "name": "OtherApp",
+                    "tech": ["Go"],
+                    "facets": {"api": ["Built REST handler."]},
+                },
+            ],
+        }))
+        self.run_store("profile", "update", "--json", path)
+        proj_res = self.run_store("profile", "show", "--projects", "fitcheck", "--json")
+        self.assertEqual(proj_res.returncode, 0)
+        proj_data = json.loads(proj_res.stdout)
+        self.assertEqual([p["name"] for p in proj_data["projects"]], ["FitCheck"])
+
+        search_res = self.run_store("profile", "show", "--search", "judge,missingterm", "--json")
+        self.assertEqual(search_res.returncode, 0)
+        search_data = json.loads(search_res.stdout)
+        self.assertEqual(search_data["match_count"], 1)
+        self.assertEqual(search_data["matches"][0]["name"], "FitCheck")
 
     def test_unknown_field_is_a_usage_error(self):
         path = self.write("new_info.json", json.dumps(PROFILE_FRAGMENT))

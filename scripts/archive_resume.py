@@ -6,8 +6,8 @@ Copy a generated resume PDF into the candidate's dated application folder:
 
     <dest-dir>/<DD>-<mmm>/<First_Last>_<Role_Slug>.pdf
 
-The folder is the day of the month plus the 3-letter month ("19-oct"), and the
-file name reuses the same download stem the Grey Matter tracker already uses
+The folder is the day of the month plus the 3-letter month ("19-oct"),
+and the file name reuses the same download stem the Grey Matter tracker already uses
 for that application, so the two never drift apart.
 
 Usage:
@@ -69,10 +69,12 @@ def main():
     if not stem:
         stem = "resume"
 
+    # Put PDF in dated folder (<dest-dir>/<DD>-<mmm>/<stem>.pdf)
     target_dir = os.path.join(args.dest_dir, folder)
     os.makedirs(target_dir, exist_ok=True)
     target = os.path.join(target_dir, f"{stem}.pdf")
-    shutil.copyfile(args.pdf, target)
+    if os.path.abspath(args.pdf) != os.path.abspath(target):
+        shutil.copyfile(args.pdf, target)
 
     print(f"Archived: {target}")
 

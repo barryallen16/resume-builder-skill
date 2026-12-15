@@ -294,6 +294,31 @@ def main():
         unknown = [s for s in order if s not in known]
         if unknown:
             checks.append(f"Unknown section_order entries: {unknown}.")
+    banned = [v for v in ("leveraged", "spearheaded", "orchestrated", "championed", "pioneered", "utilized")
+              if re.search(rf"\b{v}\b", blob_lower)]
+    if banned:
+        checks.append(f"Banned filler verbs found: {', '.join(banned)}.")
+    banned_phrases = [
+        label for pattern, label in (
+            (r"\bresults?[-\s]driven\b", "results-driven"),
+            (r"\bproven\s+track\s+record\b", "proven track record"),
+            (r"\boperational\s+excellence\b", "operational excellence"),
+        )
+        if re.search(pattern, blob_lower)
+    ]
+    if banned_phrases:
+        checks.append(f"Generic AI filler phrases found: {', '.join(banned_phrases)}.")
+    summary_words = len((content.get("summary") or "").split())
+    if summary_words > 50:
+        checks.append(f"Summary is {summary_words} words (target <= 50).")
+    bullet_text = " ".join(
+        [content.get("summary") or ""]
+        + [b for j in content.get("experience", []) for b in (j.get("bullets") or [])]
+        + [b for p in content.get("projects", []) for b in (p.get("bullets") or [])]
+    )
+    if (re.search(r"\b(?:my|we|our)\b", bullet_text, re.IGNORECASE)
+            or re.search(r"(?<![/-])\b[Ii](?:'[a-z]+|\s+[a-z]+)", bullet_text)):
+        checks.append("First-person pronouns (I/my/we/our) found in summary or bullets.")
 
     # --- Report ---
     out = {

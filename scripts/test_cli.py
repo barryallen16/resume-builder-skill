@@ -137,6 +137,54 @@ class TestKeywordAudit(CliTestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "2.0.0")
 
+    def test_slop_and_pronoun_checks_ignore_io(self):
+        clean_io = self.write_json("io_content.json", {
+            **RESUME_CONTENT,
+            "experience": [{
+                **RESUME_CONTENT["experience"][0],
+                "bullets": [
+                    "Reduced disk I/O latency from 180ms to 24ms across Python services.",
+                    "Engineered Kubernetes workers with Kafka and PostgreSQL.",
+                ],
+            }],
+        })
+        jd = self.write("jd.txt", JD_TEXT)
+        res_io = self.run_script(AUDIT, "--content", clean_io, "--jd", jd, "--json")
+        self.assertEqual(res_io.returncode, 0)
+        data_io = json.loads(res_io.stdout)
+        self.assertFalse(any("pronouns" in c.lower() for c in data_io.get("content_checks", [])))
+
+        slop_content = self.write_json("slop_content.json", {
+            **RESUME_CONTENT,
+            "summary": " ".join(["word"] * 52),
+            "experience": [{
+                **RESUME_CONTENT["experience"][0],
+                "bullets": [
+                    "Leveraged Python to build we pipelines.",
+                    "I built a PostgreSQL index.",
+                ],
+            }],
+        })
+        res_slop = self.run_script(AUDIT, "--content", slop_content, "--jd", jd, "--json")
+        checks_text = "\n".join(json.loads(res_slop.stdout).get("content_checks", []))
+        self.assertIn("leveraged", checks_text)
+        self.assertIn("52 words", checks_text)
+        self.assertIn("First-person pronouns", checks_text)
+
+    def test_banned_summary_cliches_flagged(self):
+        cliche_content = self.write_json("cliche_content.json", {
+            **RESUME_CONTENT,
+            "summary": "Results-driven engineer with a proven track record of operational excellence.",
+        })
+        jd = self.write("jd.txt", JD_TEXT)
+        res = self.run_script(AUDIT, "--content", cliche_content, "--jd", jd, "--json")
+        self.assertEqual(res.returncode, 0)
+        checks_text = "\n".join(json.loads(res.stdout).get("content_checks", []))
+        self.assertIn("Generic AI filler phrases found", checks_text)
+        self.assertIn("results-driven", checks_text)
+        self.assertIn("proven track record", checks_text)
+        self.assertIn("operational excellence", checks_text)
+
 
 class TestBuildResumeDocx(CliTestCase):
     def test_version_works_without_python_docx(self):

@@ -137,6 +137,7 @@ def tight(paragraph, before=0, after=4):
 def add_section_heading(document, text):
     p = document.add_paragraph()
     tight(p, before=8, after=2)
+    p.paragraph_format.keep_with_next = True
     run = p.add_run(text.upper())
     run.bold = True
     run.font.size = SECTION_HEAD_SIZE
@@ -175,6 +176,7 @@ def add_right_tab_line(document, left_text, right_text, bold_left=True):
     """
     p = document.add_paragraph()
     tight(p, before=6, after=0)
+    p.paragraph_format.keep_with_next = True
     p.paragraph_format.tab_stops.add_tab_stop(USABLE_WIDTH, WD_TAB_ALIGNMENT.RIGHT)
     r1 = p.add_run(left_text)
     r1.bold = bold_left
