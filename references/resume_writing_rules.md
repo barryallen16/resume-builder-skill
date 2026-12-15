@@ -191,7 +191,7 @@ List jobs in reverse chronological order (most recent first).
 ## 7. Education
 
 Include: degree name, graduation year (or expected year), school name, location.
-Include GPA only if it is above roughly 3.5/4.0 (or equivalent scale).
+Include GPA on a 4.0 scale if above roughly 3.5/4.0, or CGPA on a 10.0 scale when at least 7.0/10.0 (or whenever a campus posting sets a 6.0+ / 60% floor).
 Add real achievements: Dean's List, relevant leadership roles, honors societies.
 
 Move this section above Work Experience for students, recent grads, or candidates with under ~3 years of experience.

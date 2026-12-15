@@ -91,9 +91,9 @@ and multimodal vision inspection:
 
 1. **Pre-draft check & load profile**:
    ```bash
-   python3 scripts/pipeline.py check --company "Acme Corp" --role "Backend Engineer"
+   python3 scripts/pipeline.py check --company "Acme Corp" --role "Backend Engineer" --jd job_description.txt
    ```
-   Checks for duplicate past applications and loads the candidate's persistent history (`resume_data/profile.json`).
+   Checks for duplicate past applications, flags hard eligibility or stack blockers, strips embedded prompt injections, and emits a domain-ranked profile digest (`resume_data/profile.json`).
 
 2. **Tailor content and execute unified pipeline**:
    The agent drafts `resume_content.json` following the inline writing rules in `SKILL.md`,
@@ -104,9 +104,10 @@ and multimodal vision inspection:
    ```
 
    `pipeline.py run` automatically:
+   - Fails closed if `headline`, `summary`, `headline_summary` in `section_order`, or resume bullets are missing.
    - Compiles `.docx` and `.pdf` via headless LibreOffice.
    - **Verifies page count** (target 1 page) deterministically with **zero vision tokens** (exits code 1 if trimmed bullets are needed).
-   - Audits JD keyword coverage and flags excluded-skill leaks.
+   - Audits JD keyword coverage, unbacked skills, and excluded-skill leaks (and checks ML benchmarks on research/AI roles).
    - Verifies hyphen survival on the PDF text layer.
    - Records the application under `resume_data/applications/<id>/`.
    - Copies the PDF to `~/Desktop/resume-applications/<DD>-<mmm>/`.
@@ -156,8 +157,7 @@ uv run python scripts/test_pipeline.py   # unified pipeline unit tests
 
 ## Data persistence layout
 
-Everything persists under `resume_data/` (configurable via `--data-dir` on
-either script, or the `RESUME_DATA_DIR` environment variable), and is safe
+Everything defaults to `~/resume_data` when `~/resume_data/profile.json` exists, falling back to `./resume_data` (configurable via `--data-dir` or `RESUME_DATA_DIR`), and is safe
 to `.gitignore` - it's per-candidate runtime data, not part of the skill
 itself:
 
