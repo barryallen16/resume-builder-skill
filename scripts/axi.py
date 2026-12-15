@@ -35,12 +35,8 @@ _NUMERIC_LIKE = re.compile(r"^[+-]?[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?$", re.IG
 _STRUCTURAL = set(':"\\[]{}')
 _CONTROL = frozenset(chr(c) for c in range(0x20))
 
-
-# ------------------------------------------------------------------ toon
-
 def _is_primitive(value):
     return value is None or isinstance(value, (bool, int, float, str))
-
 
 def _escape(text):
     out = []
@@ -60,7 +56,6 @@ def _escape(text):
         else:
             out.append(ch)
     return "".join(out)
-
 
 def _encode_string(text, root=False):
     if text == "":
@@ -83,7 +78,6 @@ def _encode_string(text, root=False):
         return '"' + _escape(text) + '"'
     return text
 
-
 def _encode_primitive(value):
     if value is None:
         return "null"
@@ -99,12 +93,10 @@ def _encode_primitive(value):
         return repr(value)
     return _encode_string(value)
 
-
 def _encode_key(key):
     if _KEY_OK.match(key):
         return key
     return '"' + _escape(key) + '"'
-
 
 def _plan_fields(items, keys):
     """Field plan for a tabular header. None when the columns are not uniform.
@@ -129,7 +121,6 @@ def _plan_fields(items, keys):
         return None
     return plan
 
-
 def _field_list(plan):
     parts = []
     for name, subplan in plan:
@@ -138,7 +129,6 @@ def _field_list(plan):
         else:
             parts.append(_encode_key(name) + "{" + DELIMITER.join(_field_list(subplan)) + "}")
     return parts
-
 
 def _cells(obj, plan):
     """Depth-first pre-order leaf values for one tabular row."""
@@ -151,7 +141,6 @@ def _cells(obj, plan):
             out.extend(_cells(value, subplan))
     return out
 
-
 def _tabular_plan(items):
     if not items or not all(isinstance(it, dict) and it for it in items):
         return None
@@ -162,7 +151,6 @@ def _tabular_plan(items):
     if any(set(it.keys()) != keyset for it in items):
         return None
     return _plan_fields(items, keys)
-
 
 def _keyed_plan(obj):
     """Keyed-tabular detection: an object whose values are all uniform objects."""
@@ -176,7 +164,6 @@ def _keyed_plan(obj):
         return None
     return _plan_fields(values, subkeys)
 
-
 def _keyed_lines(key, obj, plan, depth):
     """Keyed tabular rows. An empty key means root position, where the key is omitted."""
     ind = " " * (INDENT * depth)
@@ -188,7 +175,6 @@ def _keyed_lines(key, obj, plan, depth):
         cells = _cells(value, plan)
         lines.append(f"{row_ind}{_encode_key(entry_key)}: " + DELIMITER.join(cells))
     return lines
-
 
 def _item_lines(obj, depth):
     """An object used as a list item: first field on the hyphen line, rest below."""
@@ -202,7 +188,6 @@ def _item_lines(obj, depth):
     for key, value in entries[1:]:
         lines.extend(_field_lines(key, value, depth + 1))
     return lines
-
 
 def _list_items(items, depth):
     ind = " " * (INDENT * depth)
@@ -224,7 +209,6 @@ def _list_items(items, depth):
             lines.extend(_item_lines(item, depth))
     return lines
 
-
 def _array_field_lines(key, arr, depth):
     ind = " " * (INDENT * depth)
     encoded_key = _encode_key(key)
@@ -245,7 +229,6 @@ def _array_field_lines(key, arr, depth):
     lines.extend(_list_items(arr, depth + 1))
     return lines
 
-
 def _field_lines(key, value, depth):
     ind = " " * (INDENT * depth)
     encoded_key = _encode_key(key)
@@ -262,13 +245,11 @@ def _field_lines(key, value, depth):
         return _array_field_lines(encoded_key, value, depth)
     return [f"{ind}{encoded_key}: {_encode_primitive(value)}"]
 
-
 def _object_lines(obj, depth):
     lines = []
     for key, value in obj.items():
         lines.extend(_field_lines(key, value, depth))
     return lines
-
 
 def _root_array_lines(arr):
     if not arr:
@@ -287,7 +268,6 @@ def _root_array_lines(arr):
     lines.extend(_list_items(arr, 1))
     return lines
 
-
 def toon(data):
     """Encode a JSON-like value as TOON. Returns text with no trailing newline."""
     if isinstance(data, dict):
@@ -301,9 +281,6 @@ def toon(data):
         return "\n".join(_root_array_lines(data))
     return _encode_primitive(data, root=True)
 
-
-# ------------------------------------------------------------------ output
-
 def emit(data, hints=None):
     """Print a value as TOON, optionally followed by AXI next-step hints."""
     text = toon(data)
@@ -311,7 +288,6 @@ def emit(data, hints=None):
         print(text)
     if hints:
         print_hints(hints)
-
 
 def print_hints(lines):
     hints = [line for line in lines if line]
@@ -321,7 +297,6 @@ def print_hints(lines):
     for line in hints:
         print(f"  {line}")
 
-
 def fail(message, hint=None, code=1):
     """Structured error on stdout -- the agent reads stdout, not stderr."""
     print(f"error: {message}")
@@ -329,10 +304,8 @@ def fail(message, hint=None, code=1):
         print(f"help: {hint}")
     sys.exit(code)
 
-
 def usage_error(message, hint=None):
     fail(message, hint, code=2)
-
 
 class AxiParser(argparse.ArgumentParser):
     """argparse that fails loud in the AXI style: on stdout, with the
@@ -356,12 +329,10 @@ class AxiParser(argparse.ArgumentParser):
             hint = (hint + "; " if hint else "") + "arguments: " + ", ".join(positional)
         fail(message, hint=hint, code=2)
 
-
 def add_version(parser):
     """Give a parser the bare --version fast path (AXI: instant identity check)."""
     parser.add_argument("-v", "-V", "--version", action="version", version=VERSION)
     return parser
-
 
 def bin_path(argv0=None):
     """Absolute path of the running script, with the home directory collapsed to ~."""

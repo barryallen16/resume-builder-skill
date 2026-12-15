@@ -35,7 +35,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import axi  # noqa: E402  (needs the sys.path.insert above)
+import axi
 
 DESCRIPTION = "Audit a tailored resume against a job description for keyword coverage"
 
@@ -70,7 +70,6 @@ STOPWORDS = {
     "diversity", "inclusion", "position", "title", "description",
 }
 
-# Abbreviation -> full form pairs to check together (ATS safety: spell out once).
 ABBREV_PAIRS = [
     ("aws", "amazon web services"),
     ("gcp", "google cloud platform"),
@@ -141,7 +140,6 @@ METADATA_LINE_RE = re.compile(
 
 TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[.+_#/-][A-Za-z0-9]+)*\+*")
 
-
 def strip_jd_noise(text):
     """Remove prompt injections and job-board tracking lines from JD text."""
     injections = [m.group(0).strip() for m in PROMPT_INJECTION_RE.finditer(text)]
@@ -149,10 +147,8 @@ def strip_jd_noise(text):
     cleaned = METADATA_LINE_RE.sub(" ", cleaned)
     return cleaned, injections
 
-
 def tokenize(text):
     return TOKEN_RE.findall(text)
-
 
 def resume_blob(content):
     parts = []
@@ -182,12 +178,9 @@ def resume_blob(content):
         parts.append(award.get("achievement", ""))
     return "\n".join(p for p in parts if p)
 
-
 def count_occurrences(blob_lower, term_lower):
-    # Word-boundary match; multi-word terms match as substrings with boundaries.
     pat = r"(?<![A-Za-z0-9])" + re.escape(term_lower) + r"(?![A-Za-z0-9])"
     return len(re.findall(pat, blob_lower))
-
 
 def _evidence_blob_lower(content):
     parts = [
@@ -208,7 +201,6 @@ def _evidence_blob_lower(content):
         parts.append(award.get("achievement", ""))
     return "\n".join(p for p in parts if p).lower()
 
-
 def _term_in_evidence(term, evidence_lower):
     candidates = [term.strip().lower()]
     if candidates[0].endswith("s") and len(candidates[0]) >= 5 and not candidates[0].endswith("ss"):
@@ -218,7 +210,6 @@ def _term_in_evidence(term, evidence_lower):
         if syn and syn not in candidates:
             candidates.append(syn)
     return any(cand and count_occurrences(evidence_lower, cand) > 0 for cand in candidates)
-
 
 def find_unbacked_skills(content):
     """Return skills listed in Skills without supporting evidence in bullets or summary."""
@@ -252,7 +243,6 @@ def find_unbacked_skills(content):
                 unbacked.append(item)
     return unbacked
 
-
 def read_json_file(path, label):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -262,14 +252,12 @@ def read_json_file(path, label):
     except json.JSONDecodeError as e:
         axi.fail(f"{label} is not valid JSON: {e}", hint=f"Check it with `python3 -m json.tool {path}`")
 
-
 def read_text_file(path, label):
     try:
         with open(path, "r", encoding="utf-8") as f:
             return f.read()
     except FileNotFoundError:
         axi.fail(f"{label} not found: {path}", hint=f"Pass a readable path for {label}")
-
 
 def main():
     ap = axi.AxiParser(description=DESCRIPTION,
@@ -295,7 +283,6 @@ def main():
     blob_lower = blob.lower()
     jd_lower = jd_text.lower()
 
-    # --- JD term frequencies (single tokens) ---
     freq = collections.Counter()
     for tok in tokenize(jd_text):
         low = tok.lower()
@@ -318,7 +305,6 @@ def main():
         elif jd_count >= 3 and rc == 1:
             underrep.append((term, jd_count, rc))
 
-    # --- Abbreviation / full-form check ---
     abbrev_notes = []
     for short, full in ABBREV_PAIRS:
         short_in_jd = short in freq
@@ -330,14 +316,10 @@ def main():
         if s_hit and not f_hit:
             abbrev_notes.append(f"'{short}' appears without full form '{full}' - spell it out once.")
         elif f_hit and not s_hit and short_in_jd:
-            # Only worth asking for the short form when the job description
-            # used it - "k8s" is not a term a resume should gain just because
-            # the JD spelled Kubernetes out.
             abbrev_notes.append(
                 f"'{full}' appears without '{short}' - the job description used '{short}', so pair them."
             )
 
-    # --- Stuffing risk ---
     resume_tok_freq = collections.Counter(t.lower() for t in tokenize(blob))
     stuffing = sorted(
         ((t, c) for t, c in resume_tok_freq.items()
@@ -345,22 +327,21 @@ def main():
         key=lambda kv: -kv[1],
     )[:10]
 
-    # --- Excluded-skill leaks ---
     leaks = []
     warnings = []
     if args.profile:
+        prof_arg = os.path.expanduser(args.profile)
         try:
-            with open(args.profile, "r", encoding="utf-8") as f:
+            with open(prof_arg, "r", encoding="utf-8") as f:
                 profile = json.load(f)
             for skill in profile.get("excluded_skills", []):
                 if skill and count_occurrences(blob_lower, skill.lower()) > 0:
                     leaks.append(skill)
         except FileNotFoundError:
-            warnings.append(f"profile not found at {args.profile} - excluded-skill leaks were not checked")
+            warnings.append(f"profile not found at {prof_arg} - excluded-skill leaks were not checked")
         except json.JSONDecodeError as e:
             warnings.append(f"profile JSON invalid ({e}) - excluded-skill leaks were not checked")
 
-    # --- Light content checks ---
     checks = []
     contact = content.get("contact", {})
     for field in ("name", "email", "phone"):
@@ -463,7 +444,6 @@ def main():
             or re.search(r"(?<![/-])\b[Ii](?:'[a-z]+|\s+[a-z]+)", bullet_text)):
         checks.append("First-person pronouns (I/my/we/our) found in summary or bullets.")
 
-    # --- Report ---
     out = {
         "audit": {
             "jd_terms_checked": len(candidates),
@@ -513,7 +493,6 @@ def main():
     hints.append("Run `python3 scripts/build_resume_docx.py --content <file> --pdf` once the content is settled")
     axi.emit(out, hints=hints)
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

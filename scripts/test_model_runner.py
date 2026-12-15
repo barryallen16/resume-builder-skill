@@ -86,7 +86,6 @@ MOCK_CONTENT = {
     "awards": []
 }
 
-
 def check_anti_slop(content_dict):
     """Check text for banned generic AI filler verbs."""
     text_corpus = json.dumps(content_dict).lower()
@@ -96,7 +95,6 @@ def check_anti_slop(content_dict):
         if matches:
             violations.append((verb, len(matches)))
     return violations
-
 
 def run_live_api(provider, api_key):
     try:
@@ -126,7 +124,6 @@ def run_live_api(provider, api_key):
     print(raw)
     return raw
 
-
 def main():
     parser = argparse.ArgumentParser(description="Test model connectivity and pipeline compliance.")
     parser.add_argument("--provider", choices=["nim", "groq"], default="nim", help="Provider to test (nim or groq)")
@@ -135,7 +132,6 @@ def main():
     parser.add_argument("--out-docx", default="scratch/test_resume_generated.docx", help="Path for generated test docx")
     args = parser.parse_args()
 
-    # 1. Anti-slop check on candidate data
     violations = check_anti_slop(MOCK_CONTENT)
     if violations:
         print(f"Anti-Slop Check: FAILED. Found banned verbs: {violations}")
@@ -143,14 +139,12 @@ def main():
     else:
         print("Anti-Slop Check: PASSED. Zero banned filler verbs found.")
 
-    # 2. Live API test if requested / key available
     api_key = args.api_key or os.environ.get(PROVIDERS[args.provider]["env_var"])
     if not args.mock and api_key:
         run_live_api(args.provider, api_key)
     elif not args.mock and not api_key:
         print(f"Note: No API key provided for {args.provider.upper()}. Running local docx generation test.")
 
-    # 3. Test docx generation with active hyperlinks
     os.makedirs(os.path.dirname(os.path.abspath(args.out_docx)), exist_ok=True)
     temp_json = "scratch/temp_test_content.json"
     with open(temp_json, "w", encoding="utf-8") as f:
@@ -164,12 +158,10 @@ def main():
     else:
         print(f"Docx Build: SUCCESS -> {args.out_docx}")
 
-    # Cleanup temp JSON
     if os.path.exists(temp_json):
         os.remove(temp_json)
 
     print("\nAll pipeline checks passed successfully!")
-
 
 if __name__ == "__main__":
     main()

@@ -314,6 +314,41 @@ class TestExitCodes(StoreTestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("error:", result.stdout)
 
+    def test_defaults_to_home_resume_data_over_local_and_expands_tilde(self):
+        fake_cwd = os.path.join(self.tmp, "cwd")
+        fake_home = os.path.join(self.tmp, "home")
+        local_dir = os.path.join(fake_cwd, "resume_data")
+        home_dir = os.path.join(fake_home, "resume_data")
+        custom_dir = os.path.join(fake_home, "custom_store")
+        os.makedirs(local_dir, exist_ok=True)
+        os.makedirs(home_dir, exist_ok=True)
+        os.makedirs(custom_dir, exist_ok=True)
+        with open(os.path.join(local_dir, "profile.json"), "w", encoding="utf-8") as f:
+            json.dump({"contact": {"name": "Stale Local"}}, f)
+        with open(os.path.join(home_dir, "profile.json"), "w", encoding="utf-8") as f:
+            json.dump({"contact": {"name": "Live Home"}}, f)
+        with open(os.path.join(custom_dir, "profile.json"), "w", encoding="utf-8") as f:
+            json.dump({"contact": {"name": "Tilde Expanded"}}, f)
+
+        env = {k: v for k, v in os.environ.items() if k != "RESUME_DATA_DIR"}
+        env["HOME"] = fake_home
+        env["USERPROFILE"] = fake_home
+
+        res_default = subprocess.run(
+            [sys.executable, STORE, "profile", "show", "--summary"],
+            cwd=fake_cwd, env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(res_default.returncode, 0)
+        self.assertIn("Live Home", res_default.stdout)
+        self.assertNotIn("Stale Local", res_default.stdout)
+
+        res_tilde = subprocess.run(
+            [sys.executable, STORE, "--data-dir", "~/custom_store", "profile", "show", "--summary"],
+            cwd=fake_cwd, env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(res_tilde.returncode, 0)
+        self.assertIn("Tilde Expanded", res_tilde.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

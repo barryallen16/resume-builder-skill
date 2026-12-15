@@ -75,7 +75,6 @@ Requirements:
 - Experience with Kafka, AWS, and PostgreSQL
 """
 
-
 class TestPipeline(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.mkdtemp()
@@ -254,12 +253,10 @@ class TestPipeline(unittest.TestCase):
 
         pipeline.cmd_run(args)
 
-        # Verify docx and pdf created
         self.assertTrue(os.path.exists(out_docx))
         out_pdf = os.path.join(self.temp_dir, "Jane_Doe_Resume.pdf")
         self.assertTrue(os.path.exists(out_pdf))
 
-        # Verify application recorded in index
         idx_path = os.path.join(self.data_dir, "applications", "applications_index.json")
         self.assertTrue(os.path.exists(idx_path))
         with open(idx_path, "r", encoding="utf-8") as f:
@@ -268,7 +265,6 @@ class TestPipeline(unittest.TestCase):
         self.assertEqual(idx[0]["company"], "Acme")
         self.assertEqual(idx[0]["role"], "Go Engineer")
 
-        # Verify archived copy created
         self.assertTrue(os.path.exists(dest_dir))
 
     @patch("pipeline.get_pdf_page_count", return_value=2)
@@ -516,17 +512,14 @@ class TestPipeline(unittest.TestCase):
             pipeline.cmd_run(args)
             when = datetime.datetime.now()
             folder = f"{when:%d-%b}".lower()
-            # Final PDF sits in dated folder (<dest_dir>/<folder>/), nothing directly in dest_dir root
             root_files = [f for f in os.listdir(dest_dir) if os.path.isfile(os.path.join(dest_dir, f))]
             self.assertEqual(root_files, [])
             self.assertTrue(os.path.exists(os.path.join(dest_dir, folder, "Jane_Doe_Cloud_Architect.pdf")))
 
-            # resume_content.json, job_description.txt, strategy.txt were cleaned from root
             self.assertFalse(os.path.exists(cwd_content))
             self.assertFalse(os.path.exists(cwd_jd))
             self.assertFalse(os.path.exists(cwd_strat))
 
-            # Non-PDF artifacts preserved in temp/<folder>/
             temp_folder = os.path.join(dest_dir, "temp", folder)
             self.assertTrue(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.docx")))
             self.assertFalse(os.path.exists(os.path.join(temp_folder, "Jane_Doe_Cloud_Architect.pdf")))
@@ -699,7 +692,6 @@ class TestPipeline(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             pipeline.cmd_run(args)
         self.assertEqual(cm.exception.code, 1)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,12 +31,11 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import axi  # noqa: E402
-
+import axi
+import resume_store
 
 DESCRIPTION = "Verify retention of candidate crown-jewel benchmarks from profile.json"
 
-# Auto-detected high-signal patterns in profile bullets if not explicitly tagged
 FRONTIER_ANCHOR_PATTERNS = [
     re.compile(r"\bOpenAI(?:\s+o200k)?\b", re.IGNORECASE),
     re.compile(r"\barXiv:\d+\.\d+\b", re.IGNORECASE),
@@ -46,11 +45,9 @@ FRONTIER_ANCHOR_PATTERNS = [
     re.compile(r"\b3\.1x\s+VRAM\b", re.IGNORECASE),
 ]
 
-
 def normalize_slug(text: str) -> str:
     """Normalize project/company names for fuzzy matching."""
     return re.sub(r"[^a-z0-9]", "", text.lower())
-
 
 def extract_item_text(item: dict) -> str:
     """Flatten all text fields inside a resume or profile section."""
@@ -65,20 +62,16 @@ def extract_item_text(item: dict) -> str:
         parts.append(item["description"])
     return " ".join(parts)
 
-
 def find_crown_jewels_for_project(proj: dict) -> List[str]:
     """Retrieve explicit crown jewels or auto-extract high-signal frontier anchors."""
     jewels = []
-    # 1. Explicitly configured crown jewels
     if "crown_jewels" in proj and isinstance(proj["crown_jewels"], list):
         jewels.extend(proj["crown_jewels"])
 
-    # 2. Extract from bullets marked crown_jewel
     for b in proj.get("bullets", []):
         if isinstance(b, dict) and b.get("crown_jewel"):
             jewels.append(b.get("text", ""))
 
-    # 3. Auto-detect frontier anchors if no explicit jewels are configured
     if not jewels:
         full_text = extract_item_text(proj)
         for pattern in FRONTIER_ANCHOR_PATTERNS:
@@ -86,8 +79,7 @@ def find_crown_jewels_for_project(proj: dict) -> List[str]:
             if match:
                 jewels.append(match.group(0))
 
-    return list(dict.fromkeys(jewels))  # deduplicate preserving order
-
+    return list(dict.fromkeys(jewels))
 
 def audit_signal_retention(content: dict, profile: dict) -> Tuple[bool, List[Dict[str, str]]]:
     """
@@ -96,7 +88,6 @@ def audit_signal_retention(content: dict, profile: dict) -> Tuple[bool, List[Dic
     """
     violations = []
 
-    # 1. Audit Projects
     profile_projects = {
         normalize_slug(p.get("name", "")): p
         for p in profile.get("projects", [])
@@ -107,7 +98,6 @@ def audit_signal_retention(content: dict, profile: dict) -> Tuple[bool, List[Dic
         draft_slug = normalize_slug(drafted.get("name", ""))
         matched_profile_proj = profile_projects.get(draft_slug)
         if not matched_profile_proj:
-            # Try partial matching (e.g. tamil-tokenizer vs partha-tamil-tokenizer)
             for p_slug, p_obj in profile_projects.items():
                 if draft_slug in p_slug or p_slug in draft_slug:
                     matched_profile_proj = p_obj
@@ -118,10 +108,8 @@ def audit_signal_retention(content: dict, profile: dict) -> Tuple[bool, List[Dic
             draft_text = extract_item_text(drafted)
 
             for jewel in required_jewels:
-                # Check presence case-insensitively
                 escaped = re.escape(jewel)
                 if not re.search(escaped, draft_text, re.IGNORECASE):
-                    # Also check if it was promoted to the top-level summary
                     summary_text = content.get("summary", "")
                     if not re.search(escaped, summary_text, re.IGNORECASE):
                         violations.append({
@@ -131,7 +119,6 @@ def audit_signal_retention(content: dict, profile: dict) -> Tuple[bool, List[Dic
                             "reason": f"Flagship anchor '{jewel}' from profile was omitted in draft bullets.",
                         })
 
-    # 2. Audit Experience (e.g. arXiv paper identifiers, compiler architectures)
     profile_exp = {
         normalize_slug(e.get("company", "")): e
         for e in profile.get("experience", [])
@@ -162,7 +149,6 @@ def audit_signal_retention(content: dict, profile: dict) -> Tuple[bool, List[Dic
     passed = len(violations) == 0
     return passed, violations
 
-
 def main():
     parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--content", required=True, help="Path to resume_content.json")
@@ -171,12 +157,11 @@ def main():
     axi.add_version(parser)
     args = parser.parse_args()
 
-    # Resolve profile path
-    prof_path = args.profile
+    prof_path = os.path.expanduser(args.profile) if args.profile else None
     if not prof_path:
-        home_prof = os.path.expanduser("~/resume_data/profile.json")
-        local_prof = os.path.join(_HERE, "..", "resume_data", "profile.json")
-        prof_path = home_prof if os.path.isfile(home_prof) else local_prof
+        resolved = resume_store.profile_path(resume_store.resolve_data_dir())
+        skill_prof = os.path.join(_HERE, "..", "resume_data", "profile.json")
+        prof_path = resolved if os.path.isfile(resolved) else skill_prof
 
     if not os.path.isfile(args.content):
         axi.fail(f"Content file not found: {args.content}", hint="Provide a valid path to resume_content.json")
@@ -220,7 +205,6 @@ def main():
         "anchors_verified": "All flagship benchmarks and crown-jewel comparisons preserved.",
     })
     sys.exit(0)
-
 
 if __name__ == "__main__":
     main()

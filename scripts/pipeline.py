@@ -41,21 +41,15 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import axi  # noqa: E402
-import keyword_audit  # noqa: E402
-import resume_store  # noqa: E402
-from tracker_push import friendly_stem  # noqa: E402
+import axi
+import keyword_audit
+import resume_store
+from tracker_push import friendly_stem
 
 DESCRIPTION = "Unified resume compilation, automated layout check, audit, and recording pipeline"
 
-_HOME_RESUME_DATA = os.path.expanduser(os.path.join("~", "resume_data"))
-DEFAULT_DATA_DIR = os.environ.get("RESUME_DATA_DIR") or (
-    _HOME_RESUME_DATA
-    if os.path.isfile(os.path.join(_HOME_RESUME_DATA, "profile.json"))
-    else "resume_data"
-)
+DEFAULT_DATA_DIR = resume_store.DEFAULT_DATA_DIR
 DEFAULT_DEST_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "resume-applications")
-
 
 def get_pdf_page_count(pdf_path: str) -> int:
     """Extract page count from PDF using pdfinfo or regex fallback.
@@ -64,7 +58,6 @@ def get_pdf_page_count(pdf_path: str) -> int:
     """
     if not os.path.exists(pdf_path):
         return 0
-    # Try pdfinfo first if installed
     try:
         res = subprocess.run(["pdfinfo", pdf_path], capture_output=True, text=True, timeout=5)
         if res.returncode == 0:
@@ -74,7 +67,6 @@ def get_pdf_page_count(pdf_path: str) -> int:
     except (OSError, ValueError, subprocess.TimeoutExpired):
         pass
 
-    # Pure Python regex fallback
     try:
         with open(pdf_path, "rb") as f:
             data = f.read()
@@ -88,7 +80,6 @@ def get_pdf_page_count(pdf_path: str) -> int:
         pass
     return 1
 
-
 def check_hyphen_survival(content_path: str, pdf_path: str):
     """Run ats_hyphen_check logic and return list of broken hyphenated words."""
     try:
@@ -100,7 +91,6 @@ def check_hyphen_survival(content_path: str, pdf_path: str):
     except Exception:
         pass
     return []
-
 
 def run_signal_audit(content_path: str, profile_path: Optional[str] = None) -> Optional[str]:
     if not profile_path or not os.path.exists(profile_path):
@@ -116,7 +106,6 @@ def run_signal_audit(content_path: str, profile_path: Optional[str] = None) -> O
         return res.stdout or res.stderr or "Missing crown-jewel benchmarks."
     return None
 
-
 _ML_TITLE_RE = re.compile(
     r"\b(?:ai|ml|machine\s+learning|deep\s+learning|nlp|llm|data\s+scientist|"
     r"research|compiler|applied\s+scientist|computer\s+vision|generative)\b",
@@ -130,7 +119,6 @@ _ML_BODY_TERMS = (
     "tokenizer", "embedding", "evals",
 )
 
-
 def classify_jd_category(jd_text: str, role: str = "") -> str:
     """Classify target JD as 'research_ml' or 'engineering'."""
     if role and _ML_TITLE_RE.search(role):
@@ -138,7 +126,6 @@ def classify_jd_category(jd_text: str, role: str = "") -> str:
     low = jd_text.lower()
     hits = sum(1 for term in _ML_BODY_TERMS if keyword_audit.count_occurrences(low, term) > 0)
     return "research_ml" if hits >= 3 else "engineering"
-
 
 _BATCH_PHRASE_RE = re.compile(
     r"(?:class\s+of|batch(?:\s+of)?|graduat(?:e|ing|ion)(?:\s+in|\s+year)?|"
@@ -196,7 +183,6 @@ _CORE_ECOSYSTEMS = (
     ("Go", (r"\bgolang\b", r"\bgo\b(?=\s+(?:developer|engineer|backend|microservices|services|programming))")),
 )
 
-
 def _estimate_experience_months(experience_list: list) -> int:
     today = datetime.date.today()
     cur_ym = today.year * 12 + today.month
@@ -223,7 +209,6 @@ def _estimate_experience_months(experience_list: list) -> int:
             total += (e_ym - s_ym) + 1
     return total
 
-
 def _profile_evidence_text(profile: dict) -> str:
     parts = [profile.get("headline", ""), profile.get("summary", "")]
     for row in profile.get("skills", []) or []:
@@ -242,7 +227,6 @@ def _profile_evidence_text(profile: dict) -> str:
         parts.append(edu.get("degree", ""))
         parts.extend(edu.get("achievements", []) or [])
     return "\n".join(p for p in parts if p).lower()
-
 
 def assess_jd_fit(profile: dict, jd_text: str, role: str = "") -> dict:
     """Detect prompt injections, hard eligibility blockers, and unbacked core stack gaps."""
@@ -332,7 +316,6 @@ def assess_jd_fit(profile: dict, jd_text: str, role: str = "") -> dict:
         out["prompt_injections_stripped"] = len(injections)
     return out
 
-
 def run_keyword_audit(content_path: str, jd_path: str, profile_path: Optional[str] = None):
     """Run keyword_audit and extract key advisory findings."""
     cmd = [
@@ -352,7 +335,6 @@ def run_keyword_audit(content_path: str, jd_path: str, profile_path: Optional[st
         pass
     return None
 
-
 def sync_tracker(data_dir: str):
     """Sync to tracker gracefully without crashing the pipeline if unreachable."""
     try:
@@ -361,9 +343,6 @@ def sync_tracker(data_dir: str):
         return res.returncode == 0, res.stdout.strip()
     except Exception as e:
         return False, str(e)
-
-
-# ------------------------------------------------------------------ Subcommands
 
 _DIGEST_STOPWORDS = keyword_audit.STOPWORDS | {
     "re", "vs", "into", "using", "built", "build",
@@ -387,7 +366,6 @@ _DOMAIN_JD_EXPANSIONS = {
     "chatbot": ("rag", "llm", "conversational"),
     "conversational": ("rag", "llm", "speech", "voice"),
 }
-
 
 def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict:
     cleaned_jd, _ = keyword_audit.strip_jd_noise(jd_text)
@@ -495,10 +473,9 @@ def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict
             digest["other_projects"] = other
     return digest
 
-
 def cmd_check(args):
     """Pre-drafting check: verify duplicate status and candidate profile."""
-    data_dir = getattr(args, "data_dir", DEFAULT_DATA_DIR)
+    data_dir = resume_store.resolve_data_dir(getattr(args, "data_dir", None))
     index = resume_store.load_json(resume_store.applications_index_path(data_dir), [])
     profile = resume_store.load_json(resume_store.profile_path(data_dir), None)
 
@@ -508,7 +485,6 @@ def cmd_check(args):
         "role": args.role,
     }
 
-    # 1. Profile status
     if not profile:
         axi.fail(
             f"No profile found at {resume_store.profile_path(data_dir)}",
@@ -518,7 +494,6 @@ def cmd_check(args):
     out["candidate"] = stats.get("name") or "Unknown"
     out["profile_stats"] = f"{stats.get('jobs', 0)} jobs, {stats.get('projects', 0)} projects, {stats.get('skills', 0)} skill categories"
 
-    # 2. Duplicate check
     exact = resume_store.find_exact(index, args.company, args.role)
     if exact:
         row = exact[0]
@@ -565,15 +540,13 @@ def cmd_check(args):
             ]
     axi.emit(out, hints=hints)
 
-
 def cmd_run(args):
     """Execute the full compilation, layout verification, audit, and recording pipeline."""
-    data_dir = getattr(args, "data_dir", DEFAULT_DATA_DIR)
+    data_dir = resume_store.resolve_data_dir(getattr(args, "data_dir", None))
     dest_dir = getattr(args, "dest_dir", DEFAULT_DEST_DIR)
     target_pages = getattr(args, "target_pages", 1)
     force = getattr(args, "force", False)
 
-    # 1. Verify inputs
     if not os.path.exists(args.content):
         axi.fail(f"Content file not found: {args.content}", hint="Draft resume_content.json first")
     if not os.path.exists(args.jd):
@@ -607,7 +580,6 @@ def cmd_run(args):
     if total_bullets == 0:
         axi.fail("Resume contains no experience or project bullets.", hint="Include backed bullets before building.")
 
-    # 2. Check duplicate in applications index
     index = resume_store.load_json(resume_store.applications_index_path(data_dir), [])
     existing = resume_store.find_exact(index, args.company, args.role)
     if existing and not force:
@@ -617,7 +589,6 @@ def cmd_run(args):
             hint="Confirm with the candidate first, then re-run with --force",
         )
 
-    # 3. Determine output docx path & temp directory
     when = datetime.datetime.now()
     folder = f"{when:%d-%b}".lower()
     temp_dir = os.path.join(dest_dir, "temp", folder)
@@ -630,7 +601,6 @@ def cmd_run(args):
         stem_name = f"{friendly_stem_str}.docx" if friendly_stem_str else "resume.docx"
         out_docx = os.path.join(temp_dir, stem_name)
 
-    # 4. Build docx and PDF
     build_cmd = [
         sys.executable,
         os.path.join(_HERE, "build_resume_docx.py"),
@@ -654,7 +624,6 @@ def cmd_run(args):
     if not os.path.exists(out_pdf):
         axi.fail(f"Expected compiled PDF not found at {out_pdf}", hint="Ensure LibreOffice is working properly")
 
-    # 5. Page count verification (AUTOMATED LAYOUT CHECK - ZERO VISION TOKENS)
     actual_pages = get_pdf_page_count(out_pdf)
     if actual_pages > target_pages:
         axi.fail(
@@ -665,11 +634,10 @@ def cmd_run(args):
             ),
         )
 
-    # 6. ATS Hyphen Check
     broken_hyphens = check_hyphen_survival(args.content, out_pdf)
 
-    # 7. Crown Jewel Signal Retention Audit
-    prof_path = getattr(args, "profile", None) or os.path.join(data_dir, "profile.json")
+    prof_raw = getattr(args, "profile", None)
+    prof_path = os.path.expanduser(prof_raw) if prof_raw else os.path.join(data_dir, "profile.json")
     signal_advisory = []
     strict_signal = getattr(args, "strict_signal", False)
     if prof_path and os.path.exists(prof_path) and (strict_signal or role_category == "research_ml"):
@@ -686,7 +654,6 @@ def cmd_run(args):
             else:
                 signal_advisory = [line.strip() for line in signal_err.splitlines() if line.strip()]
 
-    # 8. Keyword Audit
     audit_data = run_keyword_audit(args.content, args.jd, prof_path)
     if getattr(args, "strict_skills", False) and audit_data and audit_data.get("unbacked_skills"):
         axi.fail(
@@ -694,7 +661,6 @@ def cmd_run(args):
             hint="Back every listed skill with a bullet/summary or remove it from Skills.",
         )
 
-    # 8. Record Application in resume_store
     resume_store.ensure_dirs(data_dir)
     apps_dir = os.path.join(data_dir, "applications")
     today = datetime.date.today().isoformat()
@@ -738,20 +704,17 @@ def cmd_run(args):
     index.append(new_row)
     resume_store.atomic_write_json(resume_store.applications_index_path(data_dir), index)
 
-    # 9. Archive to candidate desktop archive
     archived_target = None
     if getattr(args, "archive", True):
         candidate_name = content.get("contact", {}).get("name", "")
         archive_stem = friendly_stem(candidate_name, args.role) or "resume"
 
-        # Put final PDF in dated folder (<dest-dir>/<DD>-<mmm>/<stem>.pdf)
         dated_dir = os.path.join(dest_dir, folder)
         os.makedirs(dated_dir, exist_ok=True)
         archived_target = os.path.join(dated_dir, f"{archive_stem}.pdf")
         if os.path.abspath(out_pdf) != os.path.abspath(archived_target):
             shutil.copyfile(out_pdf, archived_target)
 
-        # Keep temp/<folder>/ for non-PDF artifacts only
         os.makedirs(temp_dir, exist_ok=True)
         if os.path.dirname(os.path.abspath(out_pdf)) == os.path.abspath(temp_dir) and os.path.exists(out_pdf):
             os.remove(out_pdf)
@@ -760,7 +723,6 @@ def cmd_run(args):
         if os.path.exists(out_docx) and os.path.abspath(out_docx) != os.path.abspath(temp_docx):
             shutil.copyfile(out_docx, temp_docx)
 
-        # Sibling files (.md, .txt) into temp_dir
         for ext in (".md", ".txt"):
             sib = os.path.splitext(out_docx)[0] + ext
             if os.path.exists(sib):
@@ -768,7 +730,6 @@ def cmd_run(args):
                 if os.path.abspath(sib) != os.path.abspath(target_sib):
                     shutil.copyfile(sib, target_sib)
 
-        # Content JSON and JD text into temp_dir
         if args.content and os.path.exists(args.content):
             temp_content = os.path.join(temp_dir, "resume_content.json")
             if os.path.abspath(args.content) != os.path.abspath(temp_content):
@@ -779,7 +740,6 @@ def cmd_run(args):
             if os.path.abspath(args.jd) != os.path.abspath(temp_jd):
                 shutil.copyfile(args.jd, temp_jd)
 
-        # Companion files into temp_dir
         for comp_attr, comp_name in [
             ("cover_letter", None),
             ("strategy_file", "strategy.txt"),
@@ -793,7 +753,6 @@ def cmd_run(args):
                 if os.path.abspath(comp_path) != os.path.abspath(target_comp):
                     shutil.copyfile(comp_path, target_comp)
 
-        # Clean CWD of intermediate artifacts so harness directory is never scattered
         cwd = os.path.abspath(os.getcwd())
         if cwd != os.path.abspath(temp_dir):
             clean_targets = [args.content, args.jd, out_docx, out_pdf]
@@ -805,7 +764,6 @@ def cmd_run(args):
             for fpath in clean_targets:
                 if fpath and os.path.exists(fpath):
                     abs_f = os.path.abspath(fpath)
-                    # Never delete the target PDF or candidate profile
                     if (
                         os.path.dirname(abs_f) == cwd
                         and abs_f != os.path.abspath(archived_target)
@@ -814,12 +772,10 @@ def cmd_run(args):
                         with contextlib.suppress(OSError):
                             os.remove(abs_f)
 
-    # 10. Sync with Grey Matter Tracker
     tracker_synced = False
     if getattr(args, "tracker", True):
         tracker_synced, _ = sync_tracker(data_dir)
 
-    # Build pipeline summary output
     final_docx = os.path.join(temp_dir, f"{archive_stem}.docx") if getattr(args, "archive", True) and os.path.exists(os.path.join(temp_dir, f"{archive_stem}.docx")) else out_docx
     out = {
         "result": "success",
@@ -864,7 +820,6 @@ def cmd_run(args):
     if signal_advisory:
         out["signal_warnings"] = signal_advisory
 
-    # 11. Sync back to jobpipe jobs.db if job_id is provided
     job_id = getattr(args, "job_id", None)
     jobpipe_synced = False
     if job_id:
@@ -923,26 +878,21 @@ def cmd_run(args):
 
     axi.emit(out, hints=hints)
 
-
-# --------------------------------------------------------------------- CLI
-
 def main():
     base_parser = axi.AxiParser(add_help=False)
-    base_parser.add_argument("--data-dir", default=DEFAULT_DATA_DIR,
-                             help="Persistent data dir (default: ./resume_data)")
+    base_parser.add_argument("--data-dir", default=argparse.SUPPRESS,
+                             help="Persistent data dir (default: ~/resume_data or ./resume_data)")
     axi.add_version(base_parser)
 
     parser = axi.AxiParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter,
                            parents=[base_parser])
     sub = parser.add_subparsers(dest="command")
 
-    # Check subcommand
     check_p = sub.add_parser("check", parents=[base_parser], help="Verify duplicate status and candidate profile")
     check_p.add_argument("--company", required=True, help="Target company name")
     check_p.add_argument("--role", required=True, help="Target role title")
     check_p.add_argument("--jd", help="Optional job description file to emit compact matching profile digest")
 
-    # Run subcommand
     run_p = sub.add_parser("run", parents=[base_parser], help="Build, verify layout, audit, record, and archive")
     run_p.add_argument("--content", required=True, help="Path to tailored resume_content.json")
     run_p.add_argument("--jd", required=True, help="Path to target job description text file")
@@ -977,7 +927,6 @@ def main():
     else:
         parser.print_help()
         sys.exit(2)
-
 
 if __name__ == "__main__":
     main()

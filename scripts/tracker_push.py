@@ -40,7 +40,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import axi  # noqa: E402  (needs the sys.path.insert above)
+import axi
+import resume_store
 
 DESCRIPTION = "Sync recorded applications to the Grey Matter web tracker"
 
@@ -54,7 +55,6 @@ STATUS_MAP = {
     "rejected": "rejected",
     "withdrawn": "rejected",
 }
-
 
 def kv_get(base):
     """Current tracker array from the Grey Matter KV API ([] if empty)."""
@@ -72,7 +72,6 @@ def kv_get(base):
         )
     return data if isinstance(data, list) else []
 
-
 def kv_put(base, apps):
     req = urllib.request.Request(
         f"{base}/api/store/{KEY}",
@@ -88,7 +87,6 @@ def kv_put(base, apps):
     except urllib.error.URLError as e:
         axi.fail(f"cannot reach the Grey Matter tracker at {base} ({e.reason})",
                  hint="Start the API, or pass --url to point at a reachable instance")
-
 
 def file_put(base, name, path):
     """Upload one resume file to /api/files.
@@ -115,13 +113,11 @@ def file_put(base, name, path):
         print(f"Warning: could not upload {path} ({e}).")
         return None
 
-
 def to_epoch_ms(iso):
     try:
         return int(datetime.datetime.fromisoformat(iso).timestamp() * 1000)
     except ValueError:
         return int(datetime.datetime.now().timestamp() * 1000)
-
 
 def read_text(path):
     """Small text file (JD, strategy, gaps, changelog) or '' if missing."""
@@ -131,7 +127,6 @@ def read_text(path):
     except (OSError, UnicodeDecodeError):
         return ""
 
-
 def friendly_stem(name, role):
     """Download stem like Jayadithya_R_Full-Stack_AI_Engineer (no extension)."""
     def slug(s):
@@ -139,7 +134,6 @@ def friendly_stem(name, role):
         return re.sub(r"_+", "_", s).strip("_")
     stem = "_".join(p for p in (slug(name), slug(role)) if p)
     return stem[:100] or "resume"
-
 
 def row_key(company, role):
     """Canonical (company, role) identity — mirrors the tracker UI's own duplicate rule
@@ -152,16 +146,16 @@ def row_key(company, role):
 
     return canon(company) + "::" + canon(role)
 
-
 def main():
     ap = axi.AxiParser(description=DESCRIPTION,
                         formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--data-dir", default=os.environ.get("RESUME_DATA_DIR", "resume_data"),
-                    help="resume_store.py data dir (default: ./resume_data)")
+    ap.add_argument("--data-dir", default=None,
+                    help="resume_store.py data dir (default: ~/resume_data or ./resume_data)")
     ap.add_argument("--url", default=os.environ.get("GREYMATTER_URL", "https://greymatter.isroot.in"),
                     help="Grey Matter base URL (default: $GREYMATTER_URL or https://greymatter.isroot.in)")
     axi.add_version(ap)
     args = ap.parse_args()
+    args.data_dir = resume_store.resolve_data_dir(args.data_dir)
 
     index_path = os.path.join(args.data_dir, "applications", "applications_index.json")
     if not os.path.exists(index_path):
@@ -185,9 +179,6 @@ def main():
 
     apps = kv_get(args.url)
     by_id = {a.get("id"): a for a in apps}
-    # job-filter publishes the same postings into this tracker, so match on canonical
-    # (company, role) as well as our own id — matching on id alone would add a second
-    # row for a posting that is already there.
     by_key = {row_key(a.get("company", ""), a.get("role", "")): a for a in apps}
 
     added = updated = 0
@@ -214,11 +205,9 @@ def main():
             if text:
                 entry[key] = text
         if row:
-            # local copy gone (e.g. gitignored data dir) — keep server text
             for key in ("jd", "strategy", "gaps", "changelog"):
                 if not entry.get(key) and row.get(key):
                     entry[key] = row[key]
-        # Upload the actual resume files so the tracker can view/download them
         files = []
         warnings = []
         for src, suffix in ((rec.get("resume_pdf_path"), ".pdf"),
@@ -241,18 +230,15 @@ def main():
         if files:
             entry["files"] = files
         elif row and row.get("files"):
-            entry["files"] = row["files"]  # local copy gone, keep server link
+            entry["files"] = row["files"]
         if row:
-            # Phone-side edits win. The local index has no link/type/followup and always
-            # says status=drafted, so a blind update() wipes links typed on the phone and
-            # walks a real status backwards. Only fill blanks; never regress status.
             for key, value in entry.items():
                 if key == "notes" and value == "ats-resume-skill":
-                    continue  # constant marker, carries no information
+                    continue
                 if not value and row.get(key):
-                    continue  # local side is empty, server already has something
+                    continue
                 if key == "status" and value == "saved" and row.get(key) not in ("", "saved"):
-                    continue  # never walk applied/interview/offer/rejected backwards
+                    continue
                 row[key] = value
             updated += 1
         else:
@@ -273,7 +259,6 @@ def main():
     axi.emit(out, hints=[
         "Open the tracker at /tracker/ to review the synced rows",
     ])
-
 
 if __name__ == "__main__":
     main()

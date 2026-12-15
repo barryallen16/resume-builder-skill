@@ -17,8 +17,7 @@ from contextlib import redirect_stdout
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import axi  # noqa: E402  (needs the sys.path.insert above)
-
+import axi
 
 class TestPrimitives(unittest.TestCase):
     def test_scalars(self):
@@ -64,7 +63,6 @@ class TestPrimitives(unittest.TestCase):
         self.assertEqual(axi.toon({"bad-key": 1}), '"bad-key": 1')
         self.assertEqual(axi.toon({"with space": 1}), '"with space": 1')
 
-
 class TestContainers(unittest.TestCase):
     def test_nested_object(self):
         self.assertEqual(axi.toon({"user": {"id": 1}}), "user:\n  id: 1")
@@ -79,7 +77,6 @@ class TestContainers(unittest.TestCase):
     def test_root_array(self):
         self.assertEqual(axi.toon(["x", "y"]), "[2]: x,y")
         self.assertEqual(axi.toon([]), "[]")
-
 
 class TestTabular(unittest.TestCase):
     def test_uniform_objects_become_tabular(self):
@@ -114,7 +111,6 @@ class TestTabular(unittest.TestCase):
             "rows[2]{meta{x},n}:\n  1,2\n  3,4",
         )
 
-
 class TestListItems(unittest.TestCase):
     def test_uniform_primitive_objects_stay_tabular(self):
         data = {"jobs": [{"company": "Acme", "title": "Engineer"}]}
@@ -148,7 +144,6 @@ class TestListItems(unittest.TestCase):
         data = {"rows": [{}]}
         self.assertEqual(axi.toon(data), "rows[1]:\n  -")
 
-
 class TestKeyedTabular(unittest.TestCase):
     def test_object_of_uniform_objects(self):
         data = {"users": {"alice": {"age": 30}, "bob": {"age": 40}}}
@@ -161,7 +156,6 @@ class TestKeyedTabular(unittest.TestCase):
         data = {"alice": {"age": 30}, "bob": {"age": 40}}
         self.assertEqual(axi.toon(data), "[2:]{age}:\n  alice: 30\n  bob: 40")
 
-
 class TestDocumentHygiene(unittest.TestCase):
     def test_no_trailing_newline(self):
         self.assertFalse(axi.toon({"a": 1}).endswith("\n"))
@@ -172,7 +166,6 @@ class TestDocumentHygiene(unittest.TestCase):
 
     def test_no_blank_lines(self):
         self.assertNotIn("\n\n", axi.toon({"a": {"b": {"c": 1}}, "d": [1, 2]}))
-
 
 PROFILE = {
     "contact": {"name": "Jane Doe", "email": "jane@example.com"},
@@ -207,7 +200,6 @@ experience[1]:
 awards[1]{year,achievement,name}:
   "2024",Winner,Hackathon"""
 
-
 class TestProfileFixture(unittest.TestCase):
     def test_profile_renders_as_expected(self):
         self.assertEqual(axi.toon(PROFILE), EXPECTED_PROFILE)
@@ -216,7 +208,6 @@ class TestProfileFixture(unittest.TestCase):
         toon_len = len(axi.toon(PROFILE))
         json_len = len(json.dumps(PROFILE, indent=2, ensure_ascii=False))
         self.assertLess(toon_len, json_len)
-
 
 class TestOutputHelpers(unittest.TestCase):
     def test_emit_prints_toon_then_hints(self):
@@ -251,7 +242,6 @@ class TestOutputHelpers(unittest.TestCase):
         self.assertEqual(axi.bin_path(inside), "~" + inside[len(home):])
         outside = os.path.join(home, "..", "elsewhere", "tool.py")
         self.assertEqual(axi.bin_path(outside), os.path.abspath(outside))
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

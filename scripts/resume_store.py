@@ -54,36 +54,38 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import axi  # noqa: E402  (needs the sys.path.insert above)
+import axi
 
 DESCRIPTION = "Persistent candidate profile and job-application tracker"
 
-DEFAULT_DATA_DIR = os.environ.get("RESUME_DATA_DIR") or (
-    "resume_data"
-    if os.path.isfile(os.path.join("resume_data", "profile.json"))
-    else (
-        os.path.expanduser(os.path.join("~", "resume_data"))
-        if os.path.isfile(os.path.expanduser(os.path.join("~", "resume_data", "profile.json")))
-        else "resume_data"
-    )
-)
+def resolve_data_dir(explicit=None):
+    """Resolve data dir: explicit, RESUME_DATA_DIR, ~/resume_data, or ./resume_data."""
+    if explicit:
+        return os.path.expanduser(explicit)
+    env_dir = os.environ.get("RESUME_DATA_DIR")
+    if env_dir:
+        return os.path.expanduser(env_dir)
+    home_dir = os.path.expanduser(os.path.join("~", "resume_data"))
+    if os.path.isfile(os.path.join(home_dir, "profile.json")):
+        return home_dir
+    return "resume_data"
+
+DEFAULT_DATA_DIR = resolve_data_dir()
 
 EMPTY_PROFILE = {
     "contact": {},
     "headline": "",
     "summary": "",
-    "skills": [],       # [{"category": str, "items": [str]}]
-    "excluded_skills": [],  # [str] legacy tech kept for history, suppressed in tailoring
-    "experience": [],   # [{"company","location","title","start","end","bullets":[str],"agent_notes":str}]
-    "education": [],    # [{"degree","school","location","grad_year","gpa","achievements":[str]}]
-    "projects": [],     # [{"name","url","description"}]
-    "awards": [],       # [{"year","achievement","name"}]
+    "skills": [],
+    "excluded_skills": [],
+    "experience": [],
+    "education": [],
+    "projects": [],
+    "awards": [],
 }
 
 VALID_STATUSES = {"drafted", "applied", "interviewing", "offer", "rejected", "withdrawn"}
 
-# Columns `app list` knows about. The default set is deliberately short --
-# long values belong in `app view`.
 APP_FIELDS = ("ref", "date", "company", "role", "status", "id", "docx", "pdf", "jd")
 DEFAULT_LIST_FIELDS = ("ref", "date", "company", "role", "status")
 PREVIEW_CHARS = 500
@@ -92,7 +94,6 @@ PROFILE_SECTIONS = (
     "contact", "headline", "summary", "skills", "excluded_skills",
     "experience", "education", "projects", "awards",
 )
-
 
 def parse_fields(raw, allowed, label):
     """Split and validate a --fields value. Unknown names fail loud."""
@@ -107,13 +108,9 @@ def parse_fields(raw, allowed, label):
         )
     return names
 
-
-# ---------------------------------------------------------------- helpers
-
 def slugify(text):
     text = re.sub(r"[^a-zA-Z0-9]+", "-", text.strip().lower())
     return re.sub(r"-+", "-", text).strip("-")
-
 
 def atomic_write_json(path, data):
     tmp_path = f"{path}.tmp-{uuid.uuid4().hex}"
@@ -121,30 +118,24 @@ def atomic_write_json(path, data):
         json.dump(data, f, indent=2, ensure_ascii=False)
     os.replace(tmp_path, path)
 
-
 def load_json(path, default):
     if not os.path.exists(path):
         return default
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
-
 def ensure_dirs(data_dir):
     os.makedirs(data_dir, exist_ok=True)
     os.makedirs(os.path.join(data_dir, "applications"), exist_ok=True)
 
-
 def profile_path(data_dir):
     return os.path.join(data_dir, "profile.json")
-
 
 def applications_index_path(data_dir):
     return os.path.join(data_dir, "applications", "applications_index.json")
 
-
 def plural(count, noun):
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
-
 
 def read_text(path, limit=None):
     """Text file contents, or '' when missing/unreadable."""
@@ -157,9 +148,6 @@ def read_text(path, limit=None):
         return text[:limit]
     return text
 
-
-# ---------------------------------------------------------------- profile
-
 def dedupe_preserve_order(items):
     seen = set()
     out = []
@@ -168,7 +156,6 @@ def dedupe_preserve_order(items):
             seen.add(item)
             out.append(item)
     return out
-
 
 def merge_skills(existing, incoming):
     by_category = {row["category"]: row for row in existing}
@@ -182,7 +169,6 @@ def merge_skills(existing, incoming):
             existing.append(row)
             by_category[cat] = row
     return existing
-
 
 def merge_list_section(existing, incoming, key_fields, list_fields=()):
     """Generic merge for experience/education/projects/awards.
@@ -204,8 +190,6 @@ def merge_list_section(existing, incoming, key_fields, list_fields=()):
                 if field in list_fields:
                     target[field] = dedupe_preserve_order(target.get(field, []) + value)
                 elif field == "agent_notes":
-                    # Binding scope note: latest non-empty value wins;
-                    # missing/empty incoming leaves the stored note untouched.
                     if isinstance(value, str) and value.strip():
                         target[field] = value
                 else:
@@ -215,9 +199,8 @@ def merge_list_section(existing, incoming, key_fields, list_fields=()):
             index[k] = new_entry
     return existing
 
-
 def merge_profile(existing, incoming):
-    merged = json.loads(json.dumps(existing))  # deep copy
+    merged = json.loads(json.dumps(existing))
     if incoming.get("contact"):
         merged.setdefault("contact", {}).update(incoming["contact"])
     if incoming.get("headline"):
@@ -250,7 +233,6 @@ def merge_profile(existing, incoming):
         )
     return merged
 
-
 def profile_stats(profile):
     jobs = profile.get("experience", []) or []
     return {
@@ -261,7 +243,6 @@ def profile_stats(profile):
         "skills": sum(len(row.get("items", []) or []) for row in profile.get("skills", []) or []),
         "projects": len(profile.get("projects", []) or []),
     }
-
 
 def profile_summary(profile):
     """Index view: the shape of the history without every bullet."""
@@ -299,7 +280,6 @@ def profile_summary(profile):
             for p in projects
         ]
     return out
-
 
 def _search_profile(profile, terms):
     def matches_any(text):
@@ -346,7 +326,6 @@ def _search_profile(profile, terms):
         if matches_any(award.get("name", "")) or matches_any(award.get("achievement", "")):
             hits.append({"section": "awards", "name": award.get("name", ""), "achievement": award.get("achievement", "")})
     return hits
-
 
 def cmd_profile_show(args):
     path = profile_path(args.data_dir)
@@ -401,7 +380,6 @@ def cmd_profile_show(args):
         "Run `resume_store.py app list` to see the applications already generated",
     ])
 
-
 def cmd_profile_update(args):
     ensure_dirs(args.data_dir)
     try:
@@ -428,15 +406,11 @@ def cmd_profile_update(args):
         ],
     )
 
-
-# ------------------------------------------------------------ applications
-
 def normalize_tokens(text):
     text = re.sub(r"[^\w\s]", " ", text.lower())
     tokens = set(text.split())
     noise = {"inc", "corp", "corporation", "llc", "ltd", "company", "co", "the", "a", "an", "and", "or"}
     return tokens - noise
-
 
 def role_similarity(role1, role2):
     t1 = normalize_tokens(role1)
@@ -446,7 +420,6 @@ def role_similarity(role1, role2):
     overlap = len(t1 & t2)
     return overlap / min(len(t1), len(t2))
 
-
 def same_company(row_company, target_company):
     if row_company.strip().lower() == target_company.strip().lower():
         return True
@@ -454,14 +427,12 @@ def same_company(row_company, target_company):
     target_tokens = normalize_tokens(target_company)
     return bool(target_tokens) and target_tokens == row_tokens
 
-
 def find_exact(index, company, role):
     return [
         row for row in index
         if same_company(row.get("company", ""), company)
         and row.get("role", "").strip().lower() == role.strip().lower()
     ]
-
 
 def find_near(index, company, role):
     out = []
@@ -472,11 +443,9 @@ def find_near(index, company, role):
             out.append(row)
     return out
 
-
 def app_ref(row):
     """Short handle: the unique hex tail of the application id."""
     return row.get("id", "").rsplit("_", 1)[-1]
-
 
 def resolve_app(index, ident):
     """Find one application by full id, unique prefix, or short ref.
@@ -501,7 +470,6 @@ def resolve_app(index, ident):
         )
     return None
 
-
 def app_field(row, name):
     if name == "ref":
         return app_ref(row)
@@ -515,12 +483,10 @@ def app_field(row, name):
         return row.get("job_description_path") or ""
     return row.get(name, "")
 
-
 def app_rows(index, fields):
     """Rows in newest-first order, one dict per application."""
     ordered = sorted(index, key=lambda r: r.get("date_created", ""), reverse=True)
     return [{f: app_field(r, f) for f in fields} for r in ordered]
-
 
 def cmd_app_add(args):
     ensure_dirs(args.data_dir)
@@ -550,9 +516,6 @@ def cmd_app_add(args):
             axi.fail(f"{flag}: no such file: {path}", hint=f"Pass a readable path for {flag}")
 
     today = datetime.date.today().isoformat()
-    # Internal tracking ID only (unique per application) -- never the
-    # submission filename. Submit {First}_{Last}_Resume.pdf (the default
-    # from build_resume_docx.py) to ATS portals / recruiters.
     app_id = f"{slugify(args.company)}_{slugify(args.role)}_{today.replace('-', '')}_{uuid.uuid4().hex[:6]}"
     app_folder = os.path.join(apps_dir, app_id)
     os.makedirs(app_folder, exist_ok=True)
@@ -618,7 +581,6 @@ def cmd_app_add(args):
         ],
     )
 
-
 def cmd_app_list(args):
     index = load_json(applications_index_path(args.data_dir), [])
     matched = []
@@ -666,7 +628,6 @@ def cmd_app_list(args):
         hints.append(f"Run `resume_store.py app list {filter_hint}` for all {plural(total, 'application')}")
     hints.append("Run `resume_store.py app view <ref>` for the full record of one application")
     axi.emit(out, hints=hints)
-
 
 def cmd_app_view(args):
     index = load_json(applications_index_path(args.data_dir), [])
@@ -722,7 +683,6 @@ def cmd_app_view(args):
             print(text)
             print()
 
-
 def cmd_app_check_duplicate(args):
     index = load_json(applications_index_path(args.data_dir), [])
     exact = find_exact(index, args.company, args.role)
@@ -758,7 +718,6 @@ def cmd_app_check_duplicate(args):
         f"--jd-file <file> --resume-docx <file> --resume-pdf <file>` to record it",
     ])
 
-
 def cmd_app_update_status(args):
     index = load_json(applications_index_path(args.data_dir), [])
     row = resolve_app(index, args.id)
@@ -790,9 +749,6 @@ def cmd_app_update_status(args):
             "Run `python3 scripts/tracker_push.py` to sync the web tracker",
         ],
     )
-
-
-# ------------------------------------------------------------------ home
 
 def cmd_home(args):
     index = load_json(applications_index_path(args.data_dir), [])
@@ -827,17 +783,13 @@ def cmd_home(args):
     hints.append("Run `resume_store.py app list` to filter by company, role, or status")
     axi.emit(out, hints=hints)
 
-
-# --------------------------------------------------------------------- cli
-
 class AxiParser(axi.AxiParser):
     """Kept as a local alias so the parser reads the same everywhere."""
-
 
 def main():
     base_parser = AxiParser(add_help=False)
     base_parser.add_argument("--data-dir", default=argparse.SUPPRESS,
-                              help="Base directory for persistent data (default: ./resume_data)")
+                              help="Base directory for persistent data (default: ~/resume_data or ./resume_data)")
     axi.add_version(base_parser)
 
     parser = AxiParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -898,11 +850,7 @@ def main():
     status_p.add_argument("--status", required=True, choices=sorted(VALID_STATUSES))
 
     args = parser.parse_args()
-    args.data_dir = (
-        getattr(args, "data_dir", None)
-        or os.environ.get("RESUME_DATA_DIR")
-        or DEFAULT_DATA_DIR
-    )
+    args.data_dir = resolve_data_dir(getattr(args, "data_dir", None))
     if getattr(args, "fields", None):
         allowed = PROFILE_SECTIONS if args.entity == "profile" else APP_FIELDS
         args.fields = parse_fields(args.fields, allowed, "field")
@@ -934,11 +882,9 @@ def main():
         else:
             cmd_app_update_status(args)
 
-
 if __name__ == "__main__":
     try:
         main()
     except BrokenPipeError:
-        # Happens harmlessly when output is piped into e.g. `head`
         sys.stderr.close()
         sys.exit(0)

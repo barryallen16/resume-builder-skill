@@ -14,7 +14,6 @@ import unittest
 
 from signal_audit import audit_signal_retention, find_crown_jewels_for_project
 
-
 class TestSignalAudit(unittest.TestCase):
     def test_find_crown_jewels_explicit(self):
         proj = {
@@ -69,7 +68,6 @@ class TestSignalAudit(unittest.TestCase):
                 }
             ]
         }
-        # Deliberately omit OpenAI o200k to simulate agent cutting it to fit page budget
         content = {
             "projects": [
                 {
@@ -130,7 +128,6 @@ class TestSignalAudit(unittest.TestCase):
             for p in [p_prof, p_pass, p_fail]:
                 if os.path.exists(p):
                     os.remove(p)
-
 
 if __name__ == "__main__":
     unittest.main()

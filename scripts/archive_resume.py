@@ -27,11 +27,11 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tracker_push import friendly_stem  # same slug rule the tracker downloads use
+import resume_store
+from tracker_push import friendly_stem
 
 DEFAULT_DEST_DIR = os.path.join(os.path.expanduser("~"), "Desktop", "resume-applications")
-DEFAULT_DATA_DIR = "resume_data"
-
+DEFAULT_DATA_DIR = resume_store.DEFAULT_DATA_DIR
 
 def candidate_name(data_dir, override):
     if override:
@@ -42,16 +42,17 @@ def candidate_name(data_dir, override):
     except (OSError, ValueError):
         return ""
 
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pdf", required=True, help="Path to the resume PDF to archive")
     parser.add_argument("--role", required=True, help="Role title, exactly as posted")
     parser.add_argument("--dest-dir", default=DEFAULT_DEST_DIR, help="Root applications folder")
-    parser.add_argument("--data-dir", default=DEFAULT_DATA_DIR, help="Where profile.json lives")
+    parser.add_argument("--data-dir", default=None, help="Where profile.json lives")
     parser.add_argument("--name", default="", help="Override the candidate name from profile.json")
     parser.add_argument("--date", default="", help="Archive date YYYY-MM-DD (default: today)")
     args = parser.parse_args()
+    args.data_dir = resume_store.resolve_data_dir(args.data_dir)
+    args.dest_dir = os.path.expanduser(args.dest_dir)
 
     if not os.path.exists(args.pdf):
         sys.exit(f"PDF not found: {args.pdf}")
@@ -69,7 +70,6 @@ def main():
     if not stem:
         stem = "resume"
 
-    # Put PDF in dated folder (<dest-dir>/<DD>-<mmm>/<stem>.pdf)
     target_dir = os.path.join(args.dest_dir, folder)
     os.makedirs(target_dir, exist_ok=True)
     target = os.path.join(target_dir, f"{stem}.pdf")
@@ -77,7 +77,6 @@ def main():
         shutil.copyfile(args.pdf, target)
 
     print(f"Archived: {target}")
-
 
 if __name__ == "__main__":
     main()

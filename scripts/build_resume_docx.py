@@ -36,24 +36,18 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import axi  # noqa: E402  (needs the sys.path.insert above)
+import axi
 
 DESCRIPTION = "Build an ATS-friendly .docx (and .pdf) from a resume_content.json file"
 
-BODY_FONT = "Calibri"          # Arial / Calibri / Garamond are the only ATS-safe choices
+BODY_FONT = "Calibri"
 
-# python-docx symbols and the sizes derived from them. Populated on first use
-# by _load_docx() so that `--version` and `--help` never import the
-# dependency: agents probe those constantly, and a missing python-docx
-# should not turn a version check into a traceback.
 Document = Inches = Pt = None
 WD_TAB_ALIGNMENT = WD_ALIGN_PARAGRAPH = qn = OxmlElement = RELATIONSHIP_TYPE = None
 BODY_SIZE = NAME_SIZE = HEADLINE_SIZE = SECTION_HEAD_SIZE = MARGIN = USABLE_WIDTH = None
 
-
 class DocxMissing(RuntimeError):
     """python-docx is not installed."""
-
 
 def _load_docx():
     global Document, Inches, Pt, WD_TAB_ALIGNMENT, WD_ALIGN_PARAGRAPH
@@ -81,20 +75,18 @@ def _load_docx():
     OxmlElement = _OxmlElement
     RELATIONSHIP_TYPE = _RELATIONSHIP_TYPE
 
-    BODY_SIZE = Pt(10.5)           # never go below 10pt
+    BODY_SIZE = Pt(10.5)
     NAME_SIZE = Pt(18)
     HEADLINE_SIZE = Pt(11.5)
     SECTION_HEAD_SIZE = Pt(11.5)
-    MARGIN = Inches(0.5)           # narrow margins instead of header/footer regions
-    USABLE_WIDTH = Inches(8.5 - 1.0)  # Letter width minus the two 0.5" margins
-
+    MARGIN = Inches(0.5)
+    USABLE_WIDTH = Inches(8.5 - 1.0)
 
 def set_narrow_margins(section):
     section.left_margin = MARGIN
     section.right_margin = MARGIN
     section.top_margin = MARGIN
     section.bottom_margin = MARGIN
-
 
 def set_default_font(document, name=BODY_FONT, size=None):
     _load_docx()
@@ -103,14 +95,12 @@ def set_default_font(document, name=BODY_FONT, size=None):
     style = document.styles["Normal"]
     style.font.name = name
     style.font.size = size
-    # Force the east-asian font slot too, otherwise some renderers fall back
     rpr = style.element.get_or_add_rPr()
     rFonts = rpr.find(qn("w:rFonts"))
     if rFonts is None:
         rFonts = OxmlElement("w:rFonts")
         rpr.append(rFonts)
     rFonts.set(qn("w:eastAsia"), name)
-
 
 def add_bottom_border(paragraph, size=6, color="808080"):
     """Add a thin horizontal rule under a paragraph -- used for section
@@ -126,13 +116,11 @@ def add_bottom_border(paragraph, size=6, color="808080"):
     p_bdr.append(bottom)
     p_pr.append(p_bdr)
 
-
 def tight(paragraph, before=0, after=4):
     pf = paragraph.paragraph_format
     pf.space_before = Pt(before)
     pf.space_after = Pt(after)
     pf.line_spacing = 1.0
-
 
 def add_section_heading(document, text):
     p = document.add_paragraph()
@@ -143,7 +131,6 @@ def add_section_heading(document, text):
     run.font.size = SECTION_HEAD_SIZE
     add_bottom_border(p)
     return p
-
 
 def add_bullet(document, text, indent=None, hang=None):
     """A literal bullet character on a plain paragraph, not Word's
@@ -164,7 +151,6 @@ def add_bullet(document, text, indent=None, hang=None):
     run.font.size = BODY_SIZE
     return p
 
-
 def add_right_tab_line(document, left_text, right_text, bold_left=True, before=6):
     """One line with left-aligned text and a right-aligned date."""
     p = document.add_paragraph()
@@ -179,7 +165,6 @@ def add_right_tab_line(document, left_text, right_text, bold_left=True, before=6
         r2.bold = False
         r2.font.size = BODY_SIZE
     return p
-
 
 def add_hyperlink(paragraph, url, text, color="0B5394", underline=True):
     """Insert a native clickable hyperlink into a python-docx paragraph.
@@ -209,7 +194,6 @@ def add_hyperlink(paragraph, url, text, color="0B5394", underline=True):
     hyperlink.append(new_run)
     paragraph._p.append(hyperlink)
     return hyperlink
-
 
 def add_contact_line(document, contact):
     p = document.add_paragraph()
@@ -252,7 +236,6 @@ def add_contact_line(document, contact):
             elif item[0] == "link":
                 add_hyperlink(p, item[2], item[1], color="0B5394", underline=True)
 
-
 def build_header(document, content):
     name_p = document.add_paragraph()
     name_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -262,7 +245,6 @@ def build_header(document, content):
     name_run.font.size = NAME_SIZE
 
     add_contact_line(document, content["contact"])
-
 
 def build_summary(document, content):
     headline = (content.get("headline") or "").strip()
@@ -283,7 +265,6 @@ def build_summary(document, content):
         s_run = p.add_run(summary)
         s_run.font.size = BODY_SIZE
 
-
 def build_skills(document, content):
     add_section_heading(document, "Skills")
     for row in content.get("skills", []):
@@ -294,7 +275,6 @@ def build_skills(document, content):
         label.font.size = BODY_SIZE
         items = p.add_run(" | ".join(row["items"]))
         items.font.size = BODY_SIZE
-
 
 def build_experience(document, content):
     jobs = content.get("experience", [])
@@ -313,7 +293,6 @@ def build_experience(document, content):
         for bullet in job.get("bullets", []):
             add_bullet(document, bullet)
 
-
 def build_education(document, content):
     add_section_heading(document, "Education")
     for idx, edu in enumerate(content.get("education", [])):
@@ -327,7 +306,6 @@ def build_education(document, content):
         tight(p, before=0, after=4)
         run = p.add_run(" | ".join(details))
         run.font.size = BODY_SIZE
-
 
 def split_description_to_bullets(description, max_bullets=3):
     """Fallback: turn a prose project description into achievement bullets.
@@ -349,7 +327,6 @@ def split_description_to_bullets(description, max_bullets=3):
         bullets = [*bullets[: max_bullets - 1], " ".join(bullets[max_bullets - 1 :])]
     return bullets
 
-
 def _tech_label(tech):
     """Normalize an optional project 'tech' field to a display string.
 
@@ -362,7 +339,6 @@ def _tech_label(tech):
     if isinstance(tech, str):
         return tech.strip()
     return ""
-
 
 def build_projects(document, content):
     projects = content.get("projects", [])
@@ -401,9 +377,7 @@ def build_projects(document, content):
         for bullet in bullets:
             add_bullet(document, bullet)
         if bullets:
-            # breathing room after the last bullet before the next project
             document.paragraphs[-1].paragraph_format.space_after = Pt(4)
-
 
 def build_awards(document, content):
     awards = content.get("awards", [])
@@ -415,7 +389,6 @@ def build_awards(document, content):
         tight(p, before=0, after=2)
         run = p.add_run(f"{award['year']} | {award['achievement']} | {award['name']}")
         run.font.size = BODY_SIZE
-
 
 SECTION_BUILDERS = {
     "contact": build_header,
@@ -437,7 +410,6 @@ DEFAULT_ORDER = [
     "awards",
 ]
 
-
 def default_resume_stem(contact_name):
     """Derive a human-friendly file stem from the candidate's full name.
 
@@ -453,13 +425,11 @@ def default_resume_stem(contact_name):
         return f"{tokens[0]}_Resume"
     return f"{tokens[0]}_{tokens[-1]}_Resume"
 
-
 def _md_skills(content):
     out = ["## Skills", ""]
     for row in content.get("skills", []):
         out.append(f"- **{row.get('category', '')}:** {' | '.join(row.get('items', []))}")
     return out
-
 
 def _md_experience(content):
     out = ["## Work Experience", ""]
@@ -473,7 +443,6 @@ def _md_experience(content):
             out.append(f"- {bullet}")
         out.append("")
     return out
-
 
 def _md_education(content):
     out = ["## Education", ""]
@@ -491,7 +460,6 @@ def _md_education(content):
             out.append(f"{' | '.join(details)}")
             out.append("")
     return out
-
 
 def _md_projects(content):
     projects = content.get("projects", [])
@@ -515,7 +483,6 @@ def _md_projects(content):
         out.append("")
     return out
 
-
 def _md_awards(content):
     awards = content.get("awards", [])
     if not awards:
@@ -525,7 +492,6 @@ def _md_awards(content):
         out.append(f"- {award.get('year', '')} | {award.get('achievement', '')} | {award.get('name', '')}")
     return out
 
-
 MD_BUILDERS = {
     "headline_summary": lambda c: ["## " + c.get("headline", ""), "", c.get("summary", "")],
     "skills": _md_skills,
@@ -534,7 +500,6 @@ MD_BUILDERS = {
     "projects": _md_projects,
     "awards": _md_awards,
 }
-
 
 def build_plain_text(content):
     """Paste-ready plain text of the same resume: one line per paragraph,
@@ -596,11 +561,9 @@ def build_plain_text(content):
                         f"{award.get('year', '')} | {award.get('achievement', '')} | {award.get('name', '')}"
                     )
                 lines.append("")
-    # headline + summary sit directly under the contact block
     out = [lines[0], lines[1], "", content.get("headline", ""), content.get("summary", ""), ""]
     out += lines[3:]
     return "\n".join(out).rstrip() + "\n"
-
 
 def build_markdown(content):
     """Version-control-friendly markdown source of the same resume.
@@ -621,7 +584,6 @@ def build_markdown(content):
             lines.extend(builder(content))
             lines.append("")
     return "\n".join(lines).rstrip() + "\n"
-
 
 def build_resume(content, out_path):
     _load_docx()
@@ -644,7 +606,6 @@ def build_resume(content, out_path):
     document.save(out_path)
     return out_path
 
-
 def _find_soffice():
     """Resolve the LibreOffice binary, including common Windows install
     paths -- 'soffice' alone is often not on PATH there."""
@@ -660,18 +621,11 @@ def _find_soffice():
             return c
     return "soffice"
 
-
 def convert_to_pdf(docx_path, out_dir=None):
     out_dir = out_dir or os.path.dirname(os.path.abspath(docx_path)) or "."
     soffice = _find_soffice()
-    # Give this conversion its own LibreOffice user profile dir. Headless
-    # soffice locks a single shared profile by default, which throws
-    # spurious errors when an agent runs conversions back-to-back or in
-    # parallel -- a fresh temp profile per call sidesteps that entirely.
     profile_dir = os.path.join(tempfile.gettempdir(), f"lo_profile_{uuid.uuid4().hex}")
     env = os.environ.copy()
-    # as_uri() -> file:///C:/... with forward slashes; raw Windows paths
-    # in -env:UserInstallation make soffice exit code 1 with no message.
     profile_uri = pathlib.Path(profile_dir).resolve().as_uri()
     cmd = [
         soffice,
@@ -696,7 +650,6 @@ def convert_to_pdf(docx_path, out_dir=None):
     if not os.path.exists(pdf_path):
         raise RuntimeError(f"Expected PDF not found at {pdf_path} after conversion")
     return pdf_path
-
 
 def main():
     parser = axi.AxiParser(description=DESCRIPTION)
@@ -772,7 +725,6 @@ def main():
     axi.emit(written, hints=[
         "Run `python3 scripts/keyword_audit.py --content <file> --jd <file>` to audit the content before sending it",
     ])
-
 
 if __name__ == "__main__":
     main()
