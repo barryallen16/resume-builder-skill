@@ -117,6 +117,12 @@ TECH_SYNONYMS = {
     "tailwindcss": "tailwind",
     "tailwind": "tailwindcss",
     "ci/cd": "continuous integration",
+    "full-stack": "full stack",
+    "full stack": "full-stack",
+    "real-time": "real time",
+    "real time": "real-time",
+    "end-to-end": "end to end",
+    "end to end": "end-to-end",
 }
 
 PROMPT_INJECTION_RE = re.compile(
@@ -424,15 +430,22 @@ def main():
     unbacked_skills = find_unbacked_skills(content)
     if unbacked_skills:
         checks.append(f"Skills listed without bullet or summary evidence: {', '.join(unbacked_skills)}.")
-    banned = [v for v in ("leveraged", "spearheaded", "orchestrated", "championed", "pioneered", "utilized")
-              if re.search(rf"\b{v}\b", blob_lower)]
+    banned = [
+        v for v in (
+            "leveraged", "spearheaded", "orchestrated", "championed", "pioneered",
+            "utilized", "delve", "tapestry", "multifaceted", "seamlessly", "synergy",
+        )
+        if re.search(rf"\b{v}\b", blob_lower)
+    ]
     if banned:
-        checks.append(f"Banned filler verbs found: {', '.join(banned)}.")
+        checks.append(f"Banned filler words found: {', '.join(banned)}.")
     banned_phrases = [
         label for pattern, label in (
             (r"\bresults?[-\s]driven\b", "results-driven"),
             (r"\bproven\s+track\s+record\b", "proven track record"),
             (r"\boperational\s+excellence\b", "operational excellence"),
+            (r"\bgame[-\s]changer\b", "game-changer"),
+            (r"\bcutting[-\s]edge\b", "cutting-edge"),
         )
         if re.search(pattern, blob_lower)
     ]

@@ -241,6 +241,26 @@ class TestKeywordAudit(CliTestCase):
         self.assertNotIn("SQL (SQLite)", unbacked)
         self.assertNotIn("Tamil", unbacked)
 
+    def test_workday_hyphen_synonyms_and_extended_slop(self):
+        slop = self.write_json("slop_ext.json", {
+            **RESUME_CONTENT,
+            "summary": "Seamlessly building cutting-edge full stack apps without synergetic delve jargon.",
+            "skills": [{"category": "Stack", "items": ["Full-Stack", "Python"]}],
+            "experience": [{
+                **RESUME_CONTENT["experience"][0],
+                "bullets": ["Delivered Python full stack APIs in production."],
+            }],
+        })
+        jd = self.write("jd.txt", JD_TEXT)
+        res = self.run_script(AUDIT, "--content", slop, "--jd", jd, "--json")
+        self.assertEqual(res.returncode, 0)
+        data = json.loads(res.stdout)
+        checks_text = "\n".join(data.get("content_checks", []))
+        self.assertIn("seamlessly", checks_text)
+        self.assertIn("delve", checks_text)
+        self.assertIn("cutting-edge", checks_text)
+        self.assertNotIn("Full-Stack", data.get("unbacked_skills", []))
+
 
 class TestBuildResumeDocx(CliTestCase):
     def test_version_works_without_python_docx(self):
@@ -261,6 +281,22 @@ class TestBuildResumeDocx(CliTestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("error:", result.stdout)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_docx_uses_summary_heading_and_splits_role_company(self):
+        import sys
+        sys.path.insert(0, HERE)
+        import build_resume_docx
+        from docx import Document
+
+        out_docx = os.path.join(self.tmp, "out.docx")
+        build_resume_docx.build_resume(RESUME_CONTENT, out_docx)
+        doc = Document(out_docx)
+        paras = [p.text for p in doc.paragraphs if p.text.strip()]
+        self.assertIn("SUMMARY", paras)
+        self.assertFalse(any(p.startswith("Senior Backend Engineer\n") and p == p.upper() for p in paras))
+        self.assertTrue(any(p.startswith("Senior Engineer   \t03/2022 - Present") for p in paras))
+        self.assertIn("Acme Cloud, SF", paras)
+        self.assertTrue(any(p.startswith("B.S. Computer Science   \t2020") for p in paras))
 
 
 class TestTrackerPush(CliTestCase):

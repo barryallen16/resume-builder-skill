@@ -165,26 +165,17 @@ def add_bullet(document, text, indent=None, hang=None):
     return p
 
 
-def add_right_tab_line(document, left_text, right_text, bold_left=True):
-    """One line with left-aligned text and a right-aligned date.
-
-    The visual alignment uses a right tab stop, but ATS text extraction
-    often drops tab characters entirely. To prevent the title and date
-    from merging into one token (e.g. "Engineer07/2025"), the date run
-    is prefixed with an explicit " | " separator plus the tab — so even
-    if the tab is stripped, a pipe + spaces remain between the tokens.
-    """
+def add_right_tab_line(document, left_text, right_text, bold_left=True, before=6):
+    """One line with left-aligned text and a right-aligned date."""
     p = document.add_paragraph()
-    tight(p, before=6, after=0)
+    tight(p, before=before, after=0)
     p.paragraph_format.keep_with_next = True
     p.paragraph_format.tab_stops.add_tab_stop(USABLE_WIDTH, WD_TAB_ALIGNMENT.RIGHT)
     r1 = p.add_run(left_text)
     r1.bold = bold_left
     r1.font.size = BODY_SIZE
     if right_text and right_text.strip():
-        # Pipe is the fallback separator if the tab is lost in parsing;
-        # tab provides the visual right-alignment for human readers.
-        r2 = p.add_run(f"  |  \t{right_text.strip()}")
+        r2 = p.add_run(f"   \t{right_text.strip()}")
         r2.bold = False
         r2.font.size = BODY_SIZE
     return p
@@ -240,15 +231,26 @@ def add_contact_line(document, contact):
             target = raw if raw.startswith(("http://", "https://")) else f"https://{raw}"
             entries.append(("link", raw, target))
 
-    for idx, item in enumerate(entries):
-        if idx > 0:
-            sep = p.add_run("  |  ")
-            sep.font.size = Pt(10)
-        if item[0] == "text":
-            run = p.add_run(item[1])
-            run.font.size = Pt(10)
-        elif item[0] == "link":
-            add_hyperlink(p, item[2], item[1], color="0B5394", underline=True)
+    text_entries = [item for item in entries if item[0] == "text" or item[1] == contact.get("email")]
+    link_entries = [item for item in entries if item not in text_entries]
+    total_len = sum(len(item[1]) for item in entries) + 3 * max(0, len(entries) - 1)
+    groups = [text_entries, link_entries] if (total_len > 95 and text_entries and link_entries) else [entries]
+
+    for g_idx, group in enumerate(groups):
+        if g_idx > 0:
+            p.paragraph_format.space_after = Pt(1)
+            p = document.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            tight(p, before=0, after=8)
+        for idx, item in enumerate(group):
+            if idx > 0:
+                sep = p.add_run(" | ")
+                sep.font.size = Pt(10)
+            if item[0] == "text":
+                run = p.add_run(item[1])
+                run.font.size = Pt(10)
+            elif item[0] == "link":
+                add_hyperlink(p, item[2], item[1], color="0B5394", underline=True)
 
 
 def build_header(document, content):
@@ -267,13 +269,19 @@ def build_summary(document, content):
     summary = (content.get("summary") or "").strip()
     if not headline and not summary:
         return
+    add_section_heading(document, "Summary")
     if headline:
-        add_section_heading(document, headline)
+        hp = document.add_paragraph()
+        tight(hp, before=0, after=1 if summary else 6)
+        hp.paragraph_format.keep_with_next = bool(summary)
+        h_run = hp.add_run(headline)
+        h_run.bold = True
+        h_run.font.size = BODY_SIZE
     if summary:
         p = document.add_paragraph()
         tight(p, before=0, after=6)
-        run = p.add_run(summary)
-        run.font.size = BODY_SIZE
+        s_run = p.add_run(summary)
+        s_run.font.size = BODY_SIZE
 
 
 def build_skills(document, content):
@@ -293,29 +301,32 @@ def build_experience(document, content):
     if not jobs:
         return
     add_section_heading(document, "Work Experience")
-    for job in jobs:
-        left = f"{job['company']}, {job['location']} | {job['title']}"
+    for idx, job in enumerate(jobs):
         right = f"{job['start']} - {job['end']}"
-        add_right_tab_line(document, left, right)
+        add_right_tab_line(document, job["title"], right, bold_left=True, before=2 if idx == 0 else 6)
+        comp_p = document.add_paragraph()
+        tight(comp_p, before=0, after=2)
+        comp_p.paragraph_format.keep_with_next = True
+        comp_run = comp_p.add_run(f"{job['company']}, {job['location']}")
+        comp_run.italic = True
+        comp_run.font.size = BODY_SIZE
         for bullet in job.get("bullets", []):
             add_bullet(document, bullet)
 
 
 def build_education(document, content):
     add_section_heading(document, "Education")
-    for edu in content.get("education", []):
-        left = f"{edu['degree']}, {edu['school']}, {edu['location']}"
+    for idx, edu in enumerate(content.get("education", [])):
         right = edu.get("grad_year", "")
-        add_right_tab_line(document, left, right)
-        details = []
+        add_right_tab_line(document, edu["degree"], right, bold_left=True, before=2 if idx == 0 else 6)
+        details = [f"{edu['school']}, {edu['location']}"]
         if edu.get("gpa"):
             details.append(f"GPA: {edu['gpa']}")
         details.extend(edu.get("achievements", []))
-        if details:
-            p = document.add_paragraph()
-            tight(p, before=0, after=4)
-            run = p.add_run(" | ".join(details))
-            run.font.size = BODY_SIZE
+        p = document.add_paragraph()
+        tight(p, before=0, after=4)
+        run = p.add_run(" | ".join(details))
+        run.font.size = BODY_SIZE
 
 
 def split_description_to_bullets(description, max_bullets=3):
@@ -361,6 +372,7 @@ def build_projects(document, content):
     for proj in projects:
         p = document.add_paragraph()
         tight(p, before=4, after=0)
+        p.paragraph_format.keep_with_next = True
         name_run = p.add_run(proj["name"])
         name_run.bold = True
         name_run.font.size = BODY_SIZE
