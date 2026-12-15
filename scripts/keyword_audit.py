@@ -47,12 +47,27 @@ STOPWORDS = {
     "then", "them", "they", "their", "there", "these", "those", "through",
     "under", "over", "both", "each", "few", "who", "whom", "what", "when",
     "where", "which", "while", "within", "without", "using", "used", "use",
-    "work", "working", "team", "teams", "role", "roles", "job", "join",
-    "help", "helps", "preferred", "required", "requirements",
+    "is", "as", "at", "by", "in", "it", "of", "on", "or", "to", "we", "an",
+    "be", "do", "he", "if", "me", "my", "no", "so", "up", "us", "am", "was",
+    "were", "been", "being", "did", "does", "not", "but", "also", "very",
+    "just", "like", "well", "get", "got", "make", "made", "see", "way",
+    "same", "even", "many", "much", "some", "here", "how", "why", "onto",
+    "upon", "after", "before", "during", "around", "could", "might", "shall",
+    "would",
+    "work", "working", "team", "teams", "role", "roles", "job", "jobs",
+    "join", "help", "helps", "preferred", "required", "requirements",
     "responsibilities", "qualifications", "experience", "years", "year",
-    "ability", "strong", "excellent", "good", "great", "best", "new",
+    "ability", "strong", "excellent", "good", "great", "best", "new", "day",
     "company", "business", "product", "products", "customer", "customers",
     "inc", "corp", "llc", "ltd", "co", "etc", "eg", "ie", "via", "amp",
+    "open", "copy", "jd", "mark", "applied", "dead", "sourced", "freehire",
+    "indeed", "hiringcafe", "primoboost", "carrerlift", "ago", "apply",
+    "directly", "cookies", "privacy", "policy", "terms", "salary",
+    "salaries", "benefits", "search", "posted", "applicant", "applicants",
+    "candidate", "candidates", "location", "remote", "hybrid", "onsite",
+    "full-time", "part-time", "intern", "internship", "fresher", "freshers",
+    "hiring", "looking", "seeking", "opportunity", "equal", "employer",
+    "diversity", "inclusion", "position", "title", "description",
 }
 
 # Abbreviation -> full form pairs to check together (ATS safety: spell out once).
@@ -89,9 +104,44 @@ TECH_SYNONYMS = {
     "vue.js": "vue",
     "node": "node.js",
     "node.js": "node",
+    "nodejs": "node.js",
+    "reactjs": "react.js",
+    "next.js": "nextjs",
+    "nextjs": "next.js",
+    "sklearn": "scikit-learn",
+    "scikit-learn": "sklearn",
+    "sqlite3": "sqlite",
+    "sqlite": "sqlite3",
+    "mongodb": "mongo",
+    "mongo": "mongodb",
+    "tailwindcss": "tailwind",
+    "tailwind": "tailwindcss",
+    "ci/cd": "continuous integration",
 }
 
+PROMPT_INJECTION_RE = re.compile(
+    r"(?:important\s+instructions\s+for\s+(?:ai\s+)?(?:agents?|llms?|assistants?|models?)"
+    r"|ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions"
+    r"|disregard\s+(?:all\s+)?(?:previous|prior|above)\s+instructions"
+    r"|(?:system|developer)\s+prompt\s*:"
+    r"|for\s+ai\s+(?:agents?|llms?)\s+only\s*:)(?:[^.\n]|\.(?=\d))*\.?",
+    re.IGNORECASE,
+)
+
+METADATA_LINE_RE = re.compile(
+    r"^\s*(?:url|jobpipe\s+id)\s*:[^\n]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
 TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[.+_#/-][A-Za-z0-9]+)*\+*")
+
+
+def strip_jd_noise(text):
+    """Remove prompt injections and job-board tracking lines from JD text."""
+    injections = [m.group(0).strip() for m in PROMPT_INJECTION_RE.finditer(text)]
+    cleaned = PROMPT_INJECTION_RE.sub(" ", text)
+    cleaned = METADATA_LINE_RE.sub(" ", cleaned)
+    return cleaned, injections
 
 
 def tokenize(text):
@@ -133,6 +183,70 @@ def count_occurrences(blob_lower, term_lower):
     return len(re.findall(pat, blob_lower))
 
 
+def _evidence_blob_lower(content):
+    parts = [
+        content.get("headline", ""),
+        content.get("summary", ""),
+    ]
+    for job in content.get("experience", []):
+        parts.append(job.get("title", ""))
+        parts.extend(job.get("bullets", []) or [])
+    for edu in content.get("education", []):
+        parts.extend(edu.get("achievements", []) or [])
+    for proj in content.get("projects", []):
+        parts.extend(proj.get("bullets", []) or [])
+        if proj.get("description"):
+            parts.append(proj["description"])
+    for award in content.get("awards", []):
+        parts.append(award.get("name", ""))
+        parts.append(award.get("achievement", ""))
+    return "\n".join(p for p in parts if p).lower()
+
+
+def _term_in_evidence(term, evidence_lower):
+    candidates = [term.strip().lower()]
+    if candidates[0].endswith("s") and len(candidates[0]) >= 5 and not candidates[0].endswith("ss"):
+        candidates.append(candidates[0][:-1])
+    for cand in list(candidates):
+        syn = TECH_SYNONYMS.get(cand)
+        if syn and syn not in candidates:
+            candidates.append(syn)
+    return any(cand and count_occurrences(evidence_lower, cand) > 0 for cand in candidates)
+
+
+def find_unbacked_skills(content):
+    """Return skills listed in Skills without supporting evidence in bullets or summary."""
+    evidence_lower = _evidence_blob_lower(content)
+    unbacked = []
+    seen = set()
+    for row in content.get("skills", []):
+        category = (row.get("category") or "").lower()
+        if "spoken" in category:
+            continue
+        for raw_item in row.get("items", []) or []:
+            item = (raw_item or "").strip()
+            if not item or item.lower() in seen:
+                continue
+            paren_match = re.match(r"^([^()]+?)\s*\(([^()]+)\)\s*$", item)
+            outer = paren_match.group(1).strip() if paren_match else item
+            inner_parts = (
+                [p.strip() for p in re.split(r"[,/]+", paren_match.group(2)) if p.strip()]
+                if paren_match
+                else []
+            )
+            slash_parts = [p.strip() for p in outer.split("/") if p.strip()]
+            backed = (
+                _term_in_evidence(item, evidence_lower)
+                or _term_in_evidence(outer, evidence_lower)
+                or any(_term_in_evidence(p, evidence_lower) for p in inner_parts)
+                or (len(slash_parts) > 1 and all(_term_in_evidence(p, evidence_lower) for p in slash_parts))
+            )
+            if not backed:
+                seen.add(item.lower())
+                unbacked.append(item)
+    return unbacked
+
+
 def read_json_file(path, label):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -169,7 +283,8 @@ def main():
     args = ap.parse_args()
 
     content = read_json_file(args.content, "--content")
-    jd_text = read_text_file(args.jd, "--jd")
+    raw_jd_text = read_text_file(args.jd, "--jd")
+    jd_text, prompt_injections = strip_jd_noise(raw_jd_text)
     blob = resume_blob(content)
     blob_lower = blob.lower()
     jd_lower = jd_text.lower()
@@ -294,6 +409,21 @@ def main():
         unknown = [s for s in order if s not in known]
         if unknown:
             checks.append(f"Unknown section_order entries: {unknown}.")
+        if "headline_summary" not in order:
+            checks.append("Custom 'section_order' omits 'headline_summary', which drops headline and summary.")
+    if not (content.get("headline") or "").strip():
+        checks.append("Missing or empty 'headline'.")
+    if not (content.get("summary") or "").strip():
+        checks.append("Missing or empty 'summary'.")
+    total_bullets = (
+        sum(len(j.get("bullets") or []) for j in content.get("experience", []))
+        + sum(len(p.get("bullets") or []) for p in content.get("projects", []))
+    )
+    if total_bullets == 0:
+        checks.append("No experience or project bullets present.")
+    unbacked_skills = find_unbacked_skills(content)
+    if unbacked_skills:
+        checks.append(f"Skills listed without bullet or summary evidence: {', '.join(unbacked_skills)}.")
     banned = [v for v in ("leveraged", "spearheaded", "orchestrated", "championed", "pioneered", "utilized")
               if re.search(rf"\b{v}\b", blob_lower)]
     if banned:
@@ -348,6 +478,10 @@ def main():
         out["stuffing_risk"] = [{"term": t, "resume_count": c} for t, c in stuffing]
     if leaks:
         out["excluded_skill_leaks"] = leaks
+    if unbacked_skills:
+        out["unbacked_skills"] = unbacked_skills
+    if prompt_injections:
+        out["prompt_injections"] = prompt_injections
     if checks:
         out["content_checks"] = checks
     if not (missing or underrep or abbrev_notes or stuffing or leaks or checks or warnings):
