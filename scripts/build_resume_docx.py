@@ -263,14 +263,17 @@ def build_header(document, content):
 
 
 def build_summary(document, content):
-    # The headline itself IS the section heading here (a slightly more
-    # descriptive title than a bare "Professional Summary" label), with
-    # the actual summary sentence(s) directly underneath.
-    add_section_heading(document, content["headline"])
-    p = document.add_paragraph()
-    tight(p, before=0, after=6)
-    run = p.add_run(content["summary"])
-    run.font.size = BODY_SIZE
+    headline = (content.get("headline") or "").strip()
+    summary = (content.get("summary") or "").strip()
+    if not headline and not summary:
+        return
+    if headline:
+        add_section_heading(document, headline)
+    if summary:
+        p = document.add_paragraph()
+        tight(p, before=0, after=6)
+        run = p.add_run(summary)
+        run.font.size = BODY_SIZE
 
 
 def build_skills(document, content):
@@ -615,9 +618,10 @@ def build_resume(content, out_path):
     set_narrow_margins(section)
     set_default_font(document)
 
-    order = content.get("section_order", DEFAULT_ORDER)
-    # contact/header always renders first regardless of requested order
+    order = list(content.get("section_order") or DEFAULT_ORDER)
     build_header(document, content)
+    if "headline_summary" not in order and ((content.get("headline") or "").strip() or (content.get("summary") or "").strip()):
+        order = ["headline_summary"] + [k for k in order if k != "contact"]
     for key in order:
         if key in ("contact",):
             continue

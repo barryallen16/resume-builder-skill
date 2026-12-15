@@ -103,7 +103,6 @@ def check_hyphen_survival(content_path: str, pdf_path: str):
 
 
 def run_signal_audit(content_path: str, profile_path: Optional[str] = None) -> Optional[str]:
-    """Run signal_audit to ensure no crown-jewel benchmarks were dropped."""
     if not profile_path or not os.path.exists(profile_path):
         return None
     cmd = [
@@ -116,6 +115,222 @@ def run_signal_audit(content_path: str, profile_path: Optional[str] = None) -> O
     if res.returncode != 0:
         return res.stdout or res.stderr or "Missing crown-jewel benchmarks."
     return None
+
+
+_ML_TITLE_RE = re.compile(
+    r"\b(?:ai|ml|machine\s+learning|deep\s+learning|nlp|llm|data\s+scientist|"
+    r"research|compiler|applied\s+scientist|computer\s+vision|generative)\b",
+    re.IGNORECASE,
+)
+
+_ML_BODY_TERMS = (
+    "pytorch", "tensorflow", "scikit-learn", "huggingface", "transformers",
+    "llm", "rag", "fine-tuning", "fine tuning", "machine learning",
+    "deep learning", "nlp", "computer vision", "mlir", "llvm", "compiler",
+    "tokenizer", "embedding", "evals",
+)
+
+
+def classify_jd_category(jd_text: str, role: str = "") -> str:
+    """Classify target JD as 'research_ml' or 'engineering'."""
+    if role and _ML_TITLE_RE.search(role):
+        return "research_ml"
+    low = jd_text.lower()
+    hits = sum(1 for term in _ML_BODY_TERMS if keyword_audit.count_occurrences(low, term) > 0)
+    return "research_ml" if hits >= 3 else "engineering"
+
+
+_BATCH_PHRASE_RE = re.compile(
+    r"(?:class\s+of|batch(?:\s+of)?|graduat(?:e|ing|ion)(?:\s+in|\s+year)?|"
+    r"pass[- ]?outs?|only\s+for|open\s+to)\s*(?:in|:)?\s*"
+    r"((?:20\d{2})(?:\s*(?:/|,|\bor\b|\band\b|-)\s*20\d{2})*)"
+    r"|\b(20\d{2})\s+(?:batch|pass[- ]?outs?|graduat(?:es?|ing))\b",
+    re.IGNORECASE,
+)
+
+_INDIA_HINTS = (
+    "india", "chennai", "bengaluru", "bangalore", "hyderabad", "mumbai",
+    "pune", "delhi", "noida", "gurgaon", "coimbatore", "tamil nadu",
+    "karnataka", "maharashtra", "kolkata",
+)
+
+_US_ONLY_RE = re.compile(
+    r"(?:legally\s+(?:eligible|authorized)\s+to\s+work\s+in\s+the\s+u\.?s\.?|"
+    r"work\s+authorization\s+(?:for|in)\s+the\s+(?:u\.?s\.?|united\s+states)|"
+    r"must\s+reside\s+in\s+the\s+(?:u\.?s\.?|united\s+states)|"
+    r"u\.?s\.?\s+citizens?\s+only|u\.?s\.?\s+persons?\s+only|"
+    r"remote,\s*usa\b|remote\s*\(\s*u\.?s\.?(?:a)?\s*(?:only)?\s*\)|"
+    r"\bus\s+remote\s+only\b)",
+    re.IGNORECASE,
+)
+
+_YOE_RE = re.compile(
+    r"(?:(?:minimum|min\.?|at\s+least)\s+)?(\d{1,2})\s*"
+    r"(?:\+|-\s*\d{1,2}|to\s+\d{1,2})?\s+years?\s+"
+    r"(?:of\s+)?(?:[a-z]+\s+){0,4}?(?:experience|industry\s+experience)"
+    r"|experience\s*:\s*(\d{1,2})\s*(?:\+|-\s*\d{1,2}|to\s+\d{1,2})?\s+years?",
+    re.IGNORECASE,
+)
+
+_YOE_WAIVER_RE = re.compile(
+    r"fresher|freshers|fresh\s+graduates?|new\s+grad|recent\s+graduates?|may\s+also\s+apply",
+    re.IGNORECASE,
+)
+
+_CORE_ECOSYSTEMS = (
+    ("C# / .NET", (r"\.net\b", r"\basp\.net\b", r"\bc#\b")),
+    ("Java / Spring", (r"\bjava\b(?!script)", r"\bspring\s*boot\b", r"\bspring\b")),
+    ("Angular", (r"\bangular\b",)),
+    ("PowerShell", (r"\bpowershell\b",)),
+    ("IIS", (r"\biis\b",)),
+    ("SQL Server", (r"\bsql\s+server\b", r"\bt-sql\b", r"\bmssql\b")),
+    ("Kubernetes", (r"\bkubernetes\b", r"\bk8s\b")),
+    ("Apache Spark", (r"\bapache\s+spark\b", r"\bpyspark\b", r"\bspark\b")),
+    ("Tableau", (r"\btableau\b",)),
+    ("Power BI", (r"\bpower\s*bi\b",)),
+    ("Airflow", (r"\bairflow\b",)),
+    ("Kubeflow", (r"\bkubeflow\b",)),
+    ("Cloudflare", (r"\bcloudflare\b",)),
+    ("AWS Bedrock", (r"\bbedrock\b",)),
+    ("GCP Vertex AI", (r"\bvertex\s*ai\b",)),
+    ("Go", (r"\bgolang\b", r"\bgo\b(?=\s+(?:developer|engineer|backend|microservices|services|programming))")),
+)
+
+
+def _estimate_experience_months(experience_list: list) -> int:
+    today = datetime.date.today()
+    cur_ym = today.year * 12 + today.month
+
+    def parse_ym(val: str) -> Optional[int]:
+        s = (val or "").strip().lower()
+        if not s:
+            return None
+        if s in ("present", "current", "now"):
+            return cur_ym
+        m = re.match(r"^(\d{1,2})/(\d{4})$", s)
+        if m:
+            return int(m.group(2)) * 12 + int(m.group(1))
+        m = re.match(r"^(\d{4})$", s)
+        if m:
+            return int(m.group(1)) * 12 + 6
+        return None
+
+    total = 0
+    for exp in experience_list or []:
+        s_ym = parse_ym(exp.get("start", ""))
+        e_ym = parse_ym(exp.get("end", ""))
+        if s_ym is not None and e_ym is not None and e_ym >= s_ym:
+            total += (e_ym - s_ym) + 1
+    return total
+
+
+def _profile_evidence_text(profile: dict) -> str:
+    parts = [profile.get("headline", ""), profile.get("summary", "")]
+    for row in profile.get("skills", []) or []:
+        parts.extend(row.get("items", []) or [])
+    for job in profile.get("experience", []) or []:
+        parts.append(job.get("title", ""))
+        parts.extend(job.get("bullets", []) or [])
+    for proj in profile.get("projects", []) or []:
+        parts.append(proj.get("name", ""))
+        parts.append(proj.get("description", ""))
+        parts.extend(proj.get("tech", []) or [])
+        parts.extend(proj.get("bullets", []) or [])
+        for bl in (proj.get("facets") or {}).values():
+            parts.extend(bl or [])
+    for edu in profile.get("education", []) or []:
+        parts.append(edu.get("degree", ""))
+        parts.extend(edu.get("achievements", []) or [])
+    return "\n".join(p for p in parts if p).lower()
+
+
+def assess_jd_fit(profile: dict, jd_text: str, role: str = "") -> dict:
+    """Detect prompt injections, hard eligibility blockers, and unbacked core stack gaps."""
+    cleaned_jd, injections = keyword_audit.strip_jd_noise(jd_text)
+    role_category = classify_jd_category(cleaned_jd, role)
+    blockers = []
+    notes = []
+    stack_gaps = []
+
+    cand_grads = {
+        int(str(e["grad_year"]).strip())
+        for e in (profile.get("education") or [])
+        if str(e.get("grad_year", "")).strip().isdigit()
+    }
+    if cand_grads:
+        jd_batches = set()
+        for m in _BATCH_PHRASE_RE.finditer(cleaned_jd):
+            span = m.group(1) or m.group(2) or ""
+            jd_batches.update(int(y) for y in re.findall(r"20\d{2}", span))
+        if jd_batches and not (cand_grads & jd_batches):
+            years_str = "/".join(str(y) for y in sorted(jd_batches))
+            blockers.append(
+                f"Batch year mismatch: JD targets {years_str}; candidate grad_year is {max(cand_grads)}."
+            )
+
+    cand_loc = ((profile.get("contact") or {}).get("location") or "").lower()
+    if any(tok in cand_loc for tok in _INDIA_HINTS):
+        us_match = _US_ONLY_RE.search(cleaned_jd)
+        if us_match:
+            blockers.append(f"Location/work-auth blocker for India candidate: '{us_match.group(0).strip()}'.")
+
+    exp_list = profile.get("experience") or []
+    total_months = _estimate_experience_months(exp_list)
+    cand_years = None if exp_list and total_months == 0 else round(total_months / 12.0, 1)
+    if cand_years is not None and (exp_list or profile.get("education") or profile.get("projects")):
+        required_yoe = []
+        waived_yoe = []
+        for m in _YOE_RE.finditer(cleaned_jd):
+            num_str = m.group(1) or m.group(2)
+            if not num_str:
+                continue
+            yrs = int(num_str)
+            window = cleaned_jd[max(0, m.start() - 25):min(len(cleaned_jd), m.end() + 140)]
+            if _YOE_WAIVER_RE.search(window) or ("preferred" in window.lower() and "required" not in window.lower()):
+                waived_yoe.append(yrs)
+            else:
+                required_yoe.append(yrs)
+        blocking_yoe = [y for y in required_yoe if y >= 2 and (y - cand_years) >= 1.5]
+        if blocking_yoe:
+            req = min(blocking_yoe)
+            blockers.append(
+                f"Experience requirement gap: JD asks for {req}+ years; profile shows ~{cand_years}y ({total_months} months)."
+            )
+        elif waived_yoe and max(waived_yoe) >= 2:
+            notes.append(f"JD mentions {max(waived_yoe)}+ years as preferred with fresh-grad/project exception.")
+
+    if profile.get("skills") or profile.get("projects"):
+        prof_text = _profile_evidence_text(profile)
+        role_low = (role or "").lower()
+        title_gaps = []
+        for label, patterns in _CORE_ECOSYSTEMS:
+            in_role = any(re.search(pat, role_low, re.IGNORECASE) for pat in patterns)
+            jd_hits = sum(len(re.findall(pat, cleaned_jd, re.IGNORECASE)) for pat in patterns)
+            if not in_role and jd_hits < 2:
+                continue
+            in_prof = any(re.search(pat, prof_text, re.IGNORECASE) for pat in patterns)
+            if not in_prof:
+                stack_gaps.append(label)
+                if in_role:
+                    title_gaps.append(label)
+        if title_gaps:
+            blockers.append(f"Role title requires stack absent from profile: {', '.join(title_gaps)}.")
+        elif len(stack_gaps) >= 2:
+            blockers.append(f"Multiple core JD ecosystems absent from profile: {', '.join(stack_gaps)}.")
+
+    out = {
+        "fit_status": "blockers_found" if blockers else "clear",
+        "role_category": role_category,
+    }
+    if blockers:
+        out["blockers"] = blockers
+    if stack_gaps:
+        out["stack_gaps"] = stack_gaps
+    if notes:
+        out["notes"] = notes
+    if injections:
+        out["prompt_injections_stripped"] = len(injections)
+    return out
 
 
 def run_keyword_audit(content_path: str, jd_path: str, profile_path: Optional[str] = None):
@@ -151,14 +366,33 @@ def sync_tracker(data_dir: str):
 # ------------------------------------------------------------------ Subcommands
 
 _DIGEST_STOPWORDS = keyword_audit.STOPWORDS | {
-    "as", "at", "by", "in", "is", "it", "of", "on", "or", "re", "to", "an",
-    "be", "do", "if", "no", "so", "up", "we", "he", "my", "us", "vs",
-    "into", "using", "built", "build", "based",
+    "re", "vs", "into", "using", "built", "build",
+    "agent", "agents", "application", "applications", "audit", "automated",
+    "code", "data", "deterministic", "developer", "engineer", "engineering",
+    "feature", "features", "file", "files", "github", "json", "linkedin",
+    "matching", "model", "models", "open", "optimization", "performance",
+    "pipeline", "pipelines", "portfolio", "profile", "project", "projects",
+    "real", "resume", "cv", "schema", "service", "services", "skill",
+    "skills", "software", "solution", "solutions", "submit", "system",
+    "systems", "time", "tool", "tools", "validation", "workflow", "workflows",
+}
+
+_DOMAIN_JD_EXPANSIONS = {
+    "audio": ("speech", "voice", "whisper", "asr", "transcription"),
+    "voice": ("speech", "audio", "whisper", "asr", "transcription"),
+    "speech": ("audio", "voice", "whisper", "asr", "transcription"),
+    "asr": ("speech", "whisper", "transcription"),
+    "etl": ("extraction", "jsonl", "dataset", "ingestion"),
+    "warehouse": ("sql", "sqlite", "etl", "analytics"),
+    "chatbot": ("rag", "llm", "conversational"),
+    "conversational": ("rag", "llm", "speech", "voice"),
 }
 
 
 def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict:
-    def norm_tokens(text: str) -> set:
+    cleaned_jd, _ = keyword_audit.strip_jd_noise(jd_text)
+
+    def norm_tokens(text: str, expand_domain: bool = False) -> set:
         toks = set()
         for raw in keyword_audit.tokenize(text):
             tl = raw.lower()
@@ -175,9 +409,11 @@ def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict
         for t in toks:
             if t in keyword_audit.TECH_SYNONYMS:
                 expanded.add(keyword_audit.TECH_SYNONYMS[t])
+            if expand_domain and t in _DOMAIN_JD_EXPANSIONS:
+                expanded.update(_DOMAIN_JD_EXPANSIONS[t])
         return expanded
 
-    jd_tokens = norm_tokens(jd_text)
+    jd_tokens = norm_tokens(cleaned_jd, expand_domain=True)
 
     digest = {
         k: profile[k]
@@ -238,6 +474,15 @@ def _compact_profile_for_jd(profile: dict, jd_text: str, top_n: int = 3) -> dict
                 desc = (p.get("description") or "").strip()
                 if desc:
                     item["description"] = desc[:280] + ("..." if len(desc) > 280 else "")
+                if len(projects) <= 12:
+                    raw_bullets = list(p.get("bullets") or [])
+                    if not raw_bullets and p.get("facets"):
+                        first_facet = next(iter((p.get("facets") or {}).values()), [])
+                        raw_bullets = list(first_facet or [])
+                    if raw_bullets:
+                        item["bullet_preview"] = [
+                            b[:160] + ("..." if len(b) > 160 else "") for b in raw_bullets[:2]
+                        ]
                 if all_matched:
                     item["jd_hits"] = sorted(all_matched, key=lambda t: (-idf(t), t))[:8]
                 if p.get("crown_jewels"):
@@ -301,14 +546,23 @@ def cmd_check(args):
         ]
 
     jd_path = getattr(args, "jd", None)
-    if jd_path and os.path.isfile(jd_path):
-        with open(jd_path, "r", encoding="utf-8") as f:
-            out["profile_digest"] = _compact_profile_for_jd(profile, f.read())
-
     hints = [
         "Profile loaded and duplicate check passed. Proceed to draft resume_content.json.",
         f"Then run: python3 scripts/pipeline.py run --content resume_content.json --jd <jd.txt> --company {args.company!r} --role {args.role!r}",
     ]
+    if jd_path and os.path.isfile(jd_path):
+        with open(jd_path, "r", encoding="utf-8") as f:
+            jd_raw = f.read()
+        fit = assess_jd_fit(profile, jd_raw, args.role)
+        out["fit_assessment"] = fit
+        out["profile_digest"] = _compact_profile_for_jd(profile, jd_raw)
+        if fit.get("prompt_injections_stripped"):
+            hints.insert(0, "Ignored embedded AI prompt injection instructions inside JD text.")
+        if fit["fit_status"] == "blockers_found":
+            hints = [
+                f"STOP and confirm with candidate before drafting: {'; '.join(fit['blockers'])}",
+                "If candidate still wants to apply, tailor bullets honestly without inventing unsupported stack.",
+            ]
     axi.emit(out, hints=hints)
 
 
@@ -330,6 +584,28 @@ def cmd_run(args):
             content = json.load(f)
         except json.JSONDecodeError as e:
             axi.fail(f"Invalid JSON in {args.content}: {e}", hint="Fix syntax in resume_content.json")
+
+    with open(args.jd, "r", encoding="utf-8") as f:
+        raw_jd_text = f.read()
+    cleaned_jd_text, _ = keyword_audit.strip_jd_noise(raw_jd_text)
+    role_category = classify_jd_category(cleaned_jd_text, args.role)
+
+    if not (content.get("headline") or "").strip():
+        axi.fail("Missing or empty 'headline' in resume_content.json.", hint="Add a <10 word headline before running.")
+    if not (content.get("summary") or "").strip():
+        axi.fail("Missing or empty 'summary' in resume_content.json.", hint="Add a <=50 word summary before running.")
+    sec_order = content.get("section_order")
+    if sec_order and "headline_summary" not in sec_order:
+        axi.fail(
+            "Custom 'section_order' omits 'headline_summary', which drops the headline and summary.",
+            hint="Include 'headline_summary' right after 'contact' in section_order.",
+        )
+    total_bullets = (
+        sum(len(j.get("bullets") or []) for j in content.get("experience", []))
+        + sum(len(p.get("bullets") or []) for p in content.get("projects", []))
+    )
+    if total_bullets == 0:
+        axi.fail("Resume contains no experience or project bullets.", hint="Include backed bullets before building.")
 
     # 2. Check duplicate in applications index
     index = resume_store.load_json(resume_store.applications_index_path(data_dir), [])
@@ -395,10 +671,11 @@ def cmd_run(args):
     # 7. Crown Jewel Signal Retention Audit
     prof_path = getattr(args, "profile", None) or os.path.join(data_dir, "profile.json")
     signal_advisory = []
-    if prof_path and os.path.exists(prof_path):
+    strict_signal = getattr(args, "strict_signal", False)
+    if prof_path and os.path.exists(prof_path) and (strict_signal or role_category == "research_ml"):
         signal_err = run_signal_audit(args.content, prof_path)
         if signal_err:
-            if getattr(args, "strict_signal", False):
+            if strict_signal:
                 axi.fail(
                     f"Signal retention audit failed:\n{signal_err}",
                     hint=(
@@ -411,6 +688,11 @@ def cmd_run(args):
 
     # 8. Keyword Audit
     audit_data = run_keyword_audit(args.content, args.jd, prof_path)
+    if getattr(args, "strict_skills", False) and audit_data and audit_data.get("unbacked_skills"):
+        axi.fail(
+            f"Unbacked skills in Skills section: {', '.join(audit_data['unbacked_skills'])}",
+            hint="Back every listed skill with a bullet/summary or remove it from Skills.",
+        )
 
     # 8. Record Application in resume_store
     resume_store.ensure_dirs(data_dir)
@@ -562,6 +844,7 @@ def cmd_run(args):
         leaks = audit_data.get("excluded_skill_leaks", [])
         stuffing = audit_data.get("stuffing_risk", [])
         checks = audit_data.get("content_checks", [])
+        unbacked = audit_data.get("unbacked_skills", [])
 
         if missing:
             advisory["missing_jd_terms"] = [m.get("term") for m in missing[:8]]
@@ -569,6 +852,8 @@ def cmd_run(args):
             advisory["underrepresented_terms"] = [u.get("term") for u in under[:5]]
         if leaks:
             advisory["excluded_skill_leaks"] = leaks
+        if unbacked:
+            advisory["unbacked_skills"] = unbacked
         if stuffing:
             advisory["stuffing_risk"] = stuffing
         if checks:
@@ -617,6 +902,15 @@ def cmd_run(args):
         f"Intermediate artifacts stored under: {temp_dir}",
     ]
     advisory_data = out.get("audit_advisory", {})
+    if advisory_data.get("unbacked_skills"):
+        hints.append(
+            f"Unbacked skills in Skills section ({', '.join(advisory_data['unbacked_skills'])}): "
+            "back each in a bullet/summary or remove it from Skills."
+        )
+    if broken_hyphens:
+        hints.append(
+            "PDF split hyphenated words across line breaks: tighten 1-2 words on the wrapped bullet and re-run."
+        )
     if advisory_data.get("missing_jd_terms") or advisory_data.get("underrepresented_terms"):
         hints.append(
             "Do not force missing_jd_terms or underrepresented_terms without real candidate "
@@ -672,6 +966,7 @@ def main():
     run_p.add_argument("--job-id", help="Optional jobpipe job ID (source:ext_id) to auto-mark as applied in jobs.db")
     run_p.add_argument("--job-db", help="Optional path to jobpipe jobs.db")
     run_p.add_argument("--strict-signal", action="store_true", help="Fail closed if any crown-jewel benchmark from profile.json is dropped")
+    run_p.add_argument("--strict-skills", action="store_true", help="Fail closed if any item in Skills lacks bullet/summary evidence")
 
     args = parser.parse_args()
 
